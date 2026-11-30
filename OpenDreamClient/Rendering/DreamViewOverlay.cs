@@ -692,9 +692,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // It's set to 0 again before every unique call to ProcessIconComponents
         int tValue;
 
+        // sight & BLIND: nothing of the map is drawn, only screen objects (the HUD), as in BYOND.
+        var blind = (sight & SightFlags.Blind) != 0;
+
         // Visible turf sprites
         foreach (var tile in tiles) {
-            if (tile == null)
+            if (tile == null || blind)
                 continue;
             if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0)
                 continue;
@@ -715,6 +718,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             foreach (EntityUid entity in EntitiesInView) {
                 // TODO use a sprite tree.
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite))
+                    continue;
+                if (blind)
                     continue;
 
                 var transform = _xformQuery.GetComponent(entity);
