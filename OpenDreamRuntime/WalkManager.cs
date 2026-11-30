@@ -119,6 +119,67 @@ public sealed partial class WalkManager {
     }
 
     /// <summary>
+    /// Walk directly away from the target whenever it is closer than Max tiles, with no pathfinding taken into account
+    /// </summary>
+    public void StartWalkAway(DreamObjectMovable movable, DreamObjectAtom target, int max, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size
+        StopWalks(movable);
+
+        lag = Math.Max(lag, 1); // Minimum of 1 tick lag
+
+        CancellationTokenSource cancelSource = new();
+        _walkTasks[movable] = cancelSource;
+        movable.IncRef();
+
+        DreamThread.Run($"walk_away {movable}", async state => {
+            var moveProc = movable.GetProc("Move");
+
+            while (true) {
+                await _scheduler.CreateDelayTicks(lag);
+                if (cancelSource.IsCancellationRequested)
+                    break;
+
+                var movablePos = _atomManager.GetAtomPosition(movable);
+                var targetPos = _atomManager.GetAtomPosition(target);
+                if (movablePos.Z != targetPos.Z)
+                    continue; // get_dist() treats different z-levels as out of range
+
+                // get_dist(): Chebyshev distance. Already far enough away, nothing to do this tick.
+                var dist = Math.Max(Math.Abs(movablePos.X - targetPos.X), Math.Abs(movablePos.Y - targetPos.Y));
+                if (dist >= max)
+                    continue;
+
+                AtomDirection towards = DreamProcNativeHelpers.GetDir(movablePos, targetPos);
+                if (towards == AtomDirection.None)
+                    continue;
+
+                AtomDirection away = OppositeDirection(towards);
+                DreamObjectTurf? newLoc = DreamProcNativeHelpers.GetStep(_atomManager, _dreamMapManager, movable, away);
+                await state.CallNoWait(moveProc, movable, null, new(newLoc), new((int)away));
+            }
+
+            return DreamValue.Null;
+        }).Dispose();
+    }
+
+    /// <summary>
+    /// turn(dir, 180): the cardinal components of dir, each flipped
+    /// </summary>
+    private static AtomDirection OppositeDirection(AtomDirection dir) {
+        AtomDirection result = AtomDirection.None;
+
+        if ((dir & AtomDirection.North) != 0)
+            result |= AtomDirection.South;
+        if ((dir & AtomDirection.South) != 0)
+            result |= AtomDirection.North;
+        if ((dir & AtomDirection.East) != 0)
+            result |= AtomDirection.West;
+        if ((dir & AtomDirection.West) != 0)
+            result |= AtomDirection.East;
+
+        return result;
+    }
+
+    /// <summary>
     /// Walk towards the target with pathfinding taken into account
     /// </summary>
     public void StartWalkTo(DreamObjectMovable movable, DreamObjectAtom target, int min, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size

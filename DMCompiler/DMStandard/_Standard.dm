@@ -127,6 +127,7 @@ proc/values_sum(Alist) as num
 proc/view(Dist = 5, Center = usr) as /list
 proc/viewers(Depth, Center = usr) as /list
 proc/walk(Ref, Dir, Lag = 0, Speed = 0)
+proc/walk_away(Ref, Trg, Max = 5, Lag = 0, Speed = 0)
 proc/walk_rand(Ref,Lag = 0,Speed = 0)
 proc/walk_to(Ref, Trg, Min = 0, Lag = 0, Speed = 0)
 proc/walk_towards(Ref,Trg,Lag=0,Speed=0)
@@ -184,10 +185,6 @@ proc/winset(player, control_id, params)
 
 	var/step_dir = get_dir(Ref, Trg)
 	return step(Ref, step_dir, Speed)
-
-/proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
-	set opendream_unimplemented = TRUE
-	CRASH("/walk_away() is not implemented")
 
 proc/get_dist(atom/Loc1, atom/Loc2) as num
 	if (!istype(Loc1) || !istype(Loc2)) return 127
