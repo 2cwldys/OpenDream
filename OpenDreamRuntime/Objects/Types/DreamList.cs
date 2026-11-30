@@ -1877,6 +1877,24 @@ public sealed class SavefileDirList(DreamObjectDefinition listDef, DreamObjectSa
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        if (!value.TryGetValueAsString(out var valueStr))
+            return 0;
+
+        // Same ordering as GetElement(), so that dir[dir.Find(name)] == name
+        var keys = backedSaveFile.CurrentDir.Keys;
+        int count = keys.Count;
+        if (end == 0 || end > count)
+            end = count;
+
+        int index = 1;
+        foreach (string key in keys) {
+            if (index > end)
+                break;
+            if (index >= start && key == valueStr)
+                return index;
+            index++;
+        }
+
+        return 0;
     }
 }
