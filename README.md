@@ -1,5 +1,12 @@
 [![OpenDream logo](.github/assets/OpenDream.png)](#)
 
+> **Frontier Station 13 fork.** This is [OpenDreamProject/OpenDream](https://github.com/OpenDreamProject/OpenDream)
+> plus the engine changes [Frontier Station 13](https://github.com/2cwldys/Frontier-Station-13) needs to run on it,
+> carried on the `fs13` branch and rebased onto upstream `master`. Every change here is also offered upstream; the
+> fork exists so the game is never blocked on an upstream merge. Licensing is unchanged: MIT (see LICENSE), with
+> [Robust Toolbox](RobustToolbox/legal.md) under its own terms. The game itself lives in its own AGPL-3.0 repository
+> and consumes this one as the `engine/` submodule; `tools/StrongDMM` is the GPL-3.0 map editor, referenced only.
+
 **OpenDream** is a C# project that aims to compile games made in the [DM language], and run them.
 
 **This project is currently in early stages.** Expect bugs, missing features, and a lack of quality-of-life enhancements. Set your expectations accordingly.

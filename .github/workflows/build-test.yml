@@ -2,9 +2,9 @@ name: Build, Test & Release
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, fs13 ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, fs13 ]
 
 jobs:
   build:
