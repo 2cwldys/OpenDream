@@ -6,6 +6,19 @@
 > fork exists so the game is never blocked on an upstream merge. Licensing is unchanged: MIT (see LICENSE), with
 > [Robust Toolbox](RobustToolbox/legal.md) under its own terms. The game itself lives in its own AGPL-3.0 repository
 > and consumes this one as the `engine/` submodule; `tools/StrongDMM` is the GPL-3.0 map editor, referenced only.
+>
+> Changes carried on `fs13`, each one meant for upstream:
+> * `walk_away()` implemented.
+> * `Find()` on savefile directory lists.
+> * Placed turfs live as long as their map cell: reference counting never destroys one, and `del()` on a turf resets
+>   it to `world.turf` as BYOND does. A placed turf whose reference count still reaches zero logs the releasing stack.
+> * `range()`/`orange()` read appearances straight from the atom manager and keep atoms that have none; a turf that
+>   was never given an appearance gets its type's default, with a warning.
+> * `jointext()` / `list.Join()` clamp their bounds like BYOND.
+> * Assigning `turf.contents` no longer indexes a list that shrinks under it.
+> * `call_ext(lib, fn)(arglist(args))` passes the list's values in order.
+> * The client honours `sight = BLIND`: no map is drawn for a blind eye, only screen objects.
+> * CI also builds the `fs13` branch.
 
 **OpenDream** is a C# project that aims to compile games made in the [DM language], and run them.
 
