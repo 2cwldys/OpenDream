@@ -182,6 +182,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     }
 
     /// <summary>
+    /// del() on a turf: it becomes the world's default turf (world.turf), as in BYOND.
+    /// </summary>
+    public void ResetTurf(DreamObjectTurf turf) {
+        SetTurf((turf.X, turf.Y), turf.Z, _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition, new());
+    }
+
+    /// <summary>
     /// Caches the turf/area appearance pair instead of recreating and re-registering it for every turf in the game.
     /// This is cleared out when an area appearance changes
     /// </summary>
@@ -325,8 +332,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                     for (var y = 1; y <= oldSize.Y; y++) {
                         if (x > size.X || y > size.Y) {
                             var deleteCell = oldCells[x - 1, y - 1];
-                            deleteCell.Turf.DecRef();
-                            deleteCell.Turf.Delete();
+                            deleteCell.Turf.RemoveFromMap();
                             _mapSystem.SetTile(existingLevel.Grid, new Vector2i(x, y), Tile.Empty);
                             foreach (var movableToDelete in deleteCell.Movables) {
                                 movableToDelete.DecRef();
@@ -536,6 +542,7 @@ public interface IDreamMapManager {
     public void UpdateTiles();
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
+    public void ResetTurf(DreamObjectTurf turf);
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);

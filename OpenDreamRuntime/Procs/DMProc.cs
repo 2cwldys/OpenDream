@@ -1290,10 +1290,12 @@ public sealed class DMProcState : ProcState {
                     return new DreamProcArguments(arguments);
                 }
                 case DMCallArgumentsType.FromArgumentList: {
-                    if (proc == null)
-                        throw new DMException("Cannot use an arglist here");
                     if (!_values[0].TryGetValueAsDreamList(out var argList))
                         return new DreamProcArguments(); // Using a non-list gives you no arguments
+                    if (proc == null) {
+                        // call_ext()(arglist(L)): there is no proc to name arguments after, so the list's values go through in order
+                        return new DreamProcArguments(argList.GetKeys().ToArray());
+                    }
 
                     // new /mutable_appearance(...) always uses /image/New()'s arguments, despite any overrides
                     if (proc.OwningType == _state.Proc.ObjectTree.MutableAppearance && proc.Name == "New")

@@ -39,6 +39,9 @@ public sealed partial class AtomManager {
     [Dependency] private DreamResourceManager _resourceManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
 
+    private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.atoms");
+    private int _repairedTurfAppearances;
+
     private readonly Dictionary<EntityUid, DreamObjectMovable> _entityToAtom = new();
     private readonly Dictionary<DreamObjectDefinition, MutableAppearance> _definitionAppearanceCache = new();
     private readonly Dictionary<DreamObjectDefinition, AtomMouseEvents> _enabledMouseEvents = new();
@@ -486,7 +489,7 @@ public sealed partial class AtomManager {
     public ImmutableAppearance MustGetAppearance(DreamObject atom) {
         return atom switch {
             DreamObjectArea area => area.Appearance,
-            DreamObjectTurf turf => turf.Appearance,
+            DreamObjectTurf turf => turf.Appearance ?? RepairTurfAppearance(turf),
             DreamObjectMovable movable => movable.SpriteComponent.Appearance!,
             DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.SpriteComponent!.Appearance!,
             _ => throw new Exception($"Cannot get appearance of {atom}")
@@ -494,12 +497,36 @@ public sealed partial class AtomManager {
     }
 
     /// <summary>
-    /// Optionally looks up for an appearance. Does not try to create a new one when one is not found for this atom.
+    /// A turf's appearance is assigned by the map manager when the turf is placed, so a turf that still has none
+    /// is a turf the map manager never finished placing. Reading it used to surface as a NullReferenceException
+    /// deep inside range()/orange()/view() and kill the calling proc. Give the turf the appearance its type
+    /// defines (which also gets the tile to clients) and log where it happened, so the gap itself can be traced.
+    /// </summary>
+    private ImmutableAppearance RepairTurfAppearance(DreamObjectTurf turf) {
+        _repairedTurfAppearances++;
+        if (_repairedTurfAppearances <= 25 || _repairedTurfAppearances % 1000 == 0) {
+            var inCell = turf.Cell != null! && ReferenceEquals(turf.Cell.Turf, turf);
+            _sawmill.Warning($"Turf without an appearance (#{_repairedTurfAppearances}): {turf.ObjectDefinition.Type} at ({turf.X},{turf.Y},{turf.Z}), deleted={turf.Deleted}, inCell={inCell}, world=({_dreamMapManager.Size.X},{_dreamMapManager.Size.Y},{_dreamMapManager.Levels}); using its type's default");
+        }
+
+        var defaultAppearance = GetAppearanceFromDefinition(turf.ObjectDefinition);
+        if (turf.Cell != null!) {
+            _dreamMapManager.SetTurfAppearance(turf, defaultAppearance);
+        } else {
+            turf.Appearance = AppearanceSystem!.AddAppearance(defaultAppearance);
+        }
+
+        return turf.Appearance;
+    }
+
+    /// <summary>
+    /// Optionally looks up for an appearance. Does not try to create a new one when one is not found for this atom,
+    /// except for a turf, which always has one (see <see cref="RepairTurfAppearance"/>).
     /// </summary>
     public bool TryGetAppearance(DreamObject atom, [NotNullWhen(true)] out ImmutableAppearance? appearance) {
         appearance = atom switch {
             DreamObjectArea area => area.Appearance,
-            DreamObjectTurf turf => turf.Appearance,
+            DreamObjectTurf turf => turf.Appearance ?? RepairTurfAppearance(turf),
             DreamObjectMovable { SpriteComponent.Appearance: { } movableAppearance } => movableAppearance,
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false)

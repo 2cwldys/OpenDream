@@ -146,8 +146,20 @@ public class DreamObject {
             return;
 
         RefCount--;
-        if (RefCount == 0 && ShouldGarbageCollect)
+        if (RefCount != 0)
+            return;
+
+        if (ShouldGarbageCollect)
             Delete();
+        else
+            OnRefCountZero();
+    }
+
+    /// <summary>
+    /// Called when the reference count of an object that does not garbage collect (<see cref="ShouldGarbageCollect"/>)
+    /// reaches zero. Nothing by default.
+    /// </summary>
+    protected virtual void OnRefCountZero() {
     }
 
     /// <summary>
@@ -166,8 +178,22 @@ public class DreamObject {
             }
         }
 
+        // Some objects are never destroyed by del(): a placed turf becomes the world's default turf instead, as in
+        // BYOND. Give them that chance with the object fully alive again, since reference counting is suspended
+        // while Deleting is set.
+        Deleting = false;
+        if (ReplaceInsteadOfDelete())
+            return;
+
+        Deleting = true;
         HandleDeletion();
     }
+
+    /// <summary>
+    /// Called by <see cref="Delete"/> once Del() has run. Return true to keep the object alive in a reset state
+    /// instead of destroying it. The default destroys.
+    /// </summary>
+    protected virtual bool ReplaceInsteadOfDelete() => false;
 
     public bool IsSubtypeOf(TreeEntry ancestor) {
         if (Deleted) //null deref protection, deleted objects don't have ObjectDefinition anymore

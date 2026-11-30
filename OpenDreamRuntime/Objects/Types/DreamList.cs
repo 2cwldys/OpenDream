@@ -1560,10 +1560,14 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     public override void Cut(int start = 1, int end = 0) {
         int movableCount = Cell.Movables.Count + 1;
         if (end == 0 || end > movableCount) end = movableCount;
+        if (start < 1) start = 1;
+        if (start >= end) return;
 
-        for (int i = start; i < end; i++) {
-            Cell.Movables[i - 1].SetLoc(null);
-        }
+        // SetLoc(null) takes the movable out of Cell.Movables, so take the slice first instead of
+        // indexing into a list that shrinks under the loop.
+        var removed = Cell.Movables.GetRange(start - 1, end - start);
+        foreach (var movable in removed)
+            movable.SetLoc(null);
     }
 
     public override int GetLength() {

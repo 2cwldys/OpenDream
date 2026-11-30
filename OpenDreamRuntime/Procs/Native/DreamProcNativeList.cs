@@ -112,8 +112,13 @@ namespace OpenDreamRuntime.Procs.Native {
             if (start < 0)
                 start += values.Count + 1;
 
+            // BYOND tolerates bounds past the list: jointext(list("a"), ", ", 1, 3) is "a", and a start past the end is "".
+            if (end > values.Count + 1)
+                end = values.Count + 1;
             if (start == 0 || start >= end)
                 return new(string.Empty);
+            if (start < 1)
+                start = 1;
 
             StringBuilder result = new(end - start);
             for (int i = start; i < end; i++) {

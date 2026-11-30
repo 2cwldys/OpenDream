@@ -11,6 +11,15 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
 
+    private bool _removedFromMap;
+    private static int _lifetimeReports;
+
+    /// <summary>
+    /// A turf lives as long as its map cell, which holds a reference to it for that whole time, so reference counting
+    /// never gets to destroy one; <see cref="RemoveFromMap"/> is the one way a turf really goes away.
+    /// </summary>
+    public override bool ShouldGarbageCollect => false;
+
     public DreamObjectTurf(DreamObjectDefinition objectDefinition, int x, int y, int z) : base(objectDefinition) {
         X = x;
         Y = y;
@@ -58,6 +67,35 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         Contents.DecRef();
         Contents.Delete();
         base.HandleDeletion();
+    }
+
+    /// <summary>
+    /// Destroys this turf for real because its map cell is going away (the world shrank). Only the map manager calls this.
+    /// </summary>
+    public void RemoveFromMap() {
+        _removedFromMap = true;
+        Delete();
+    }
+
+    /// <summary>
+    /// del() on a placed turf behaves as in BYOND: the turf becomes the world's default turf type and stays on the map.
+    /// Destroying the object would leave a dead reference in its cell for every later range(), view() or var read to trip over.
+    /// </summary>
+    protected override bool ReplaceInsteadOfDelete() {
+        if (_removedFromMap || Cell == null!)
+            return false;
+
+        if (_lifetimeReports++ < 10)
+            Logger.GetSawmill("opendream.map").Warning($"del() on placed turf {ObjectDefinition.Type} at ({X},{Y},{Z}); it becomes the world's default turf");
+
+        DreamMapManager.ResetTurf(this);
+        return true;
+    }
+
+    protected override void OnRefCountZero() {
+        // The cell's own reference keeps the count above zero, so reaching zero means a reference was released twice.
+        if (_lifetimeReports++ < 10)
+            Logger.GetSawmill("opendream.map").Warning($"Reference count of placed turf {ObjectDefinition.Type} at ({X},{Y},{Z}) dropped to zero; last release: {Environment.StackTrace}");
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {

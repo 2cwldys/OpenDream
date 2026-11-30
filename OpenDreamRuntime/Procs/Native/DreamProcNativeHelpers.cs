@@ -177,12 +177,14 @@ internal static partial class DreamProcNativeHelpers {
     public static DreamList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
         HashSet<DreamObjectArea> seenAreas = [];
         DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.Height * range.Width);
+        var atomManager = center.ObjectDefinition.AtomManager;
 
         void AddToList(DreamValue value) {
             if(value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atomValue)) {
-                using var appearanceValue = atomValue.GetVariable("appearance");
-                using var appearance = appearanceValue.MustGetValueAsAppearance();
-                if(appearance.Invisibility >= 101)
+                // Straight from the atom manager rather than through the "appearance" var: no mutable copy per
+                // atom, and an atom without an appearance (a movable whose sprite is already gone) is kept instead
+                // of the whole range() dying on it.
+                if(atomManager.TryGetAppearance(atomValue, out var appearance) && appearance.Invisibility >= 101)
                     return;
             }
 
