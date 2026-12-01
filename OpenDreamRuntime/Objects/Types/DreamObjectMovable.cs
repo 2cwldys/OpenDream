@@ -136,9 +136,13 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "x":
             case "y":
             case "z": {
-                int x = (varName == "x") ? value.MustGetValueAsInteger() : X;
-                int y = (varName == "y") ? value.MustGetValueAsInteger() : Y;
-                int z = (varName == "z") ? value.MustGetValueAsInteger() : Z;
+                // As in BYOND: null (or any non-number) counts as 0, which is off the map, so the object goes to
+                // nullspace; the other two axes are what DM reads, which is 0 when not standing on a turf.
+                bool onTurf = Loc is DreamObjectTurf;
+                int newValue = value.TryGetValueAsFloat(out var number) ? (int)number : 0;
+                int x = (varName == "x") ? newValue : (onTurf ? X : 0);
+                int y = (varName == "y") ? newValue : (onTurf ? Y : 0);
+                int z = (varName == "z") ? newValue : (onTurf ? Z : 0);
 
                 DreamMapManager.TryGetTurfAt((x, y), z, out var newLoc);
                 SetLoc(newLoc);
