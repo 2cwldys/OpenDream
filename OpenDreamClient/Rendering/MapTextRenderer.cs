@@ -1,6 +1,7 @@
 using System.Diagnostics.Contracts;
 using System.Text;
 using OpenDreamClient.Interface.Html;
+using OpenDreamClient.Interface.Html.Tags;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
@@ -29,17 +30,27 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             var message = new FormattedMessage();
             HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
 
-            var (height, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
+            var (_, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var lineHeight = _defaultFont.GetLineHeight(Scale);
             var context = new MarkupDrawingContext();
             context.Color.Push(_defaultColor);
             context.Font.Push(_defaultFont);
 
-            var baseLine = new Vector2(0, height - lineHeight);
+            // Lay every glyph out first, line by line: BYOND aligns each line inside the maptext box (center,
+            // align=, text-align), which needs the line's width before anything is drawn.
+            var glyphs = new List<(Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline)>();
+            var lineWidths = new List<float> { 0f };
+            var lineAligns = new List<TextAlign> { TextAlign.Left };
+            var alignStack = new Stack<(string Tag, TextAlign Align)>();
             var lineBreakIndex = 0;
             var globalBreakCounter = 0;
+            var line = 0;
+            var x = 0f;
+            var lineStarted = false;
+            HtmlStyleTag.ResetOutline();
 
             foreach (var node in message) {
+                TrackAlignment(node, alignStack);
                 var text = ProcessNode(node, context);
                 if (!context.Color.TryPeek(out var color))
                     color = _defaultColor;
@@ -48,23 +59,111 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
 
                 foreach (var rune in text.EnumerateRunes()) {
                     if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
-                        baseLine = new(0, baseLine.Y - lineHeight);
+                        line += 1;
+                        x = 0f;
                         lineBreakIndex += 1;
+                        lineWidths.Add(0f);
+                        lineAligns.Add(TextAlign.Left);
+                        lineStarted = false;
                     }
 
-                    var metric = font.GetCharMetrics(rune, Scale);
-                    Vector2 mod = new Vector2(0);
-                    if (metric.HasValue)
-                        mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
+                    if (!lineStarted) {
+                        lineAligns[line] = alignStack.TryPeek(out var active) ? active.Align : TextAlign.Left;
+                        lineStarted = true;
+                    }
 
-                    var advance = font.DrawChar(handle, rune, baseLine + mod, Scale, color);
-                    baseLine.X += advance;
-
+                    glyphs.Add((rune, font, color, x, line, HtmlStyleTag.CurrentOutline));
+                    x += font.GetCharMetrics(rune, Scale)?.Advance ?? 0;
+                    lineWidths[line] = x;
                     globalBreakCounter += 1;
                 }
             }
+
+            // BYOND starts maptext at the top of its box (maptext_height), not at the bottom.
+            var top = texture.Size.Y - lineHeight;
+
+            Vector2 GlyphPosition((Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline) glyph) {
+                var offset = lineAligns[glyph.Line] switch {
+                    TextAlign.Center => MathF.Floor((texture.Size.X - lineWidths[glyph.Line]) / 2f),
+                    TextAlign.Right => MathF.Floor(texture.Size.X - lineWidths[glyph.Line]),
+                    _ => 0f
+                };
+
+                var metric = glyph.Font.GetCharMetrics(glyph.Rune, Scale);
+                Vector2 mod = new Vector2(0);
+                if (metric.HasValue)
+                    mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
+
+                return new Vector2(offset + glyph.X, top - glyph.Line * lineHeight) + mod;
+            }
+
+            // -dm-text-outline: every outline first, then the text over it, so no outline covers a neighbouring letter.
+            foreach (var glyph in glyphs) {
+                if (glyph.Outline is not { } outline)
+                    continue;
+                var position = GlyphPosition(glyph);
+                var width = MathF.Max(1f, MathF.Round(outline.Width));
+                for (var dx = -width; dx <= width; dx++) {
+                    for (var dy = -width; dy <= width; dy++) {
+                        if (dx != 0 || dy != 0)
+                            glyph.Font.DrawChar(handle, glyph.Rune, position + new Vector2(dx, dy), Scale, outline.Color);
+                    }
+                }
+            }
+
+            foreach (var glyph in glyphs)
+                glyph.Font.DrawChar(handle, glyph.Rune, GlyphPosition(glyph), Scale, glyph.Color);
         }, Color.Transparent);
     }
+
+    private enum TextAlign { Left, Center, Right }
+
+    /// <summary>
+    /// Keeps the alignment in force: &lt;center&gt;, align= and style text-align on an element apply until it closes.
+    /// </summary>
+    private static void TrackAlignment(MarkupNode node, Stack<(string Tag, TextAlign Align)> stack) {
+        if (node.Name == null)
+            return;
+
+        var name = node.Name.ToLowerInvariant();
+        if (node.Closing) {
+            if (stack.TryPeek(out var open) && open.Tag == name)
+                stack.Pop();
+            return;
+        }
+
+        TextAlign? align = name == "center" ? TextAlign.Center : null;
+        if (node.Attributes.TryGetValue("align", out var alignAttribute) && ParseAlign(alignAttribute.StringValue) is { } fromAttribute)
+            align = fromAttribute;
+
+        if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style) {
+            var at = style.IndexOf("text-align", StringComparison.OrdinalIgnoreCase);
+            if (at >= 0) {
+                var colon = style.IndexOf(':', at);
+                if (colon >= 0) {
+                    var end = style.IndexOf(';', colon);
+                    var value = (end >= 0 ? style.Substring(colon + 1, end - colon - 1) : style.Substring(colon + 1)).Trim();
+                    if (ParseAlign(value) is { } fromStyle)
+                        align = fromStyle;
+                }
+            }
+        }
+
+        if (name is "br" or "icon" or "img" or "hr")
+            return; // void elements never close
+
+        // Every element pushes, inheriting the alignment around it when it sets none, so that its closing tag
+        // pops exactly what it pushed.
+        var inherited = stack.TryPeek(out var outer) ? outer.Align : TextAlign.Left;
+        stack.Push((name, align ?? inherited));
+    }
+
+    private static TextAlign? ParseAlign(string? value) => value?.Trim().ToLowerInvariant() switch {
+        "center" or "middle" => TextAlign.Center,
+        "right" => TextAlign.Right,
+        "left" => TextAlign.Left,
+        _ => null
+    };
 
     private string ProcessNode(MarkupNode node, MarkupDrawingContext context) {
         // If a nodes name is null it's a text node.

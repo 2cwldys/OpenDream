@@ -31,6 +31,10 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
         Viewport.Letterbox = MapDescriptor.Letterbox.Value;
 
+        // BYOND applies the map control's style to all maptext.
+        if (MapDescriptor.IsDefault.Value)
+            OpenDreamClient.Interface.Html.Tags.HtmlStyleTag.SetStylesheet(MapDescriptor.Style.Value);
+
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
             "blur" => ScalingViewportStretchMode.Bilinear,
             "distort" => ScalingViewportStretchMode.Nearest,

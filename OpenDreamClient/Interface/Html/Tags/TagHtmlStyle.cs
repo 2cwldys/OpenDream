@@ -1,0 +1,250 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using JetBrains.Annotations;
+using Robust.Client.Graphics;
+using Robust.Client.ResourceManagement;
+using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Utility;
+
+namespace OpenDreamClient.Interface.Html.Tags;
+
+/// <summary>
+/// The HTML that BYOND renders in maptext beyond &lt;font&gt;: bold and italic elements, and the style attribute
+/// (color, font-weight, font-style, font-size) on span, div, p and center. Alignment (center, align=, text-align)
+/// is applied per line by MapTextRenderer, which needs the line's width.
+/// </summary>
+public class HtmlStyleTag : IMarkupTagHandler {
+    private static readonly Regex StyleDeclaration = new(@"([a-zA-Z-]+)\s*:\s*([^;]+)", RegexOptions.Compiled);
+
+    // One font per size and face, shared by every element: fonts are not created per tag, and a nested
+    // element can tell whether the font it inherits is the bold or italic face.
+    private static readonly Dictionary<(int Size, bool Bold, bool Italic), VectorFont> Fonts = new();
+    private static readonly Dictionary<Font, (int Size, bool Bold, bool Italic)> FontStyles = new();
+
+    // The map control's style parameter (skin.dmf), which BYOND applies to all maptext: class name -> declarations.
+    private static readonly Dictionary<string, string> Stylesheet = new();
+    private static readonly Regex StyleRule = new(@"([^{}]+)\{([^}]*)\}", RegexOptions.Compiled);
+
+    // -dm-text-outline in force, kept beside the font and colour stacks of the drawing context.
+    private static readonly Stack<(Color Color, float Width)?> OutlineStack = new();
+
+    /// <summary>The outline in force for the text being laid out, or null.</summary>
+    public static (Color Color, float Width)? CurrentOutline => OutlineStack.TryPeek(out var outline) ? outline : null;
+
+    /// <summary>Starts a maptext layout pass with no outline in force.</summary>
+    public static void ResetOutline() => OutlineStack.Clear();
+
+    /// <summary>Takes the default map control's style parameter: ".name { declarations }" rules.</summary>
+    public static void SetStylesheet(string css) {
+        Stylesheet.Clear();
+        foreach (Match rule in StyleRule.Matches(css)) {
+            foreach (var selector in rule.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) {
+                if (!selector.StartsWith('.'))
+                    continue;
+                var name = selector[1..].Trim().ToLowerInvariant();
+                Stylesheet[name] = Stylesheet.TryGetValue(name, out var earlier) ? earlier + ";" + rule.Groups[2].Value : rule.Groups[2].Value;
+            }
+        }
+    }
+
+    /// <summary>The element name; the shared base is registered under a name no HTML uses.</summary>
+    public virtual string Name => "fs13-html-style-base";
+
+    /// <summary>Bold or italic forced by the element itself (b, strong, i, em).</summary>
+    protected virtual bool ForceBold => false;
+    protected virtual bool ForceItalic => false;
+
+    public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
+        var color = context.Color.TryPeek(out var current) ? current : Color.White;
+        var size = CurrentSize(context);
+        var (bold, italic) = CurrentStyle(context);
+        bold |= ForceBold;
+        italic |= ForceItalic;
+
+        if (node.Attributes.TryGetValue("color", out var colorAttribute) && colorAttribute.ColorValue is { } attributeColor)
+            color = attributeColor;
+
+        var outline = CurrentOutline;
+
+        // The stylesheet's classes first, then the element's own style attribute, as CSS orders them.
+        if (node.Attributes.TryGetValue("class", out var classAttribute) && classAttribute.StringValue is { } classes) {
+            foreach (var className in classes.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
+                if (Stylesheet.TryGetValue(className.ToLowerInvariant(), out var declarations))
+                    ApplyDeclarations(declarations, ref color, ref bold, ref italic, ref size, ref outline);
+            }
+        }
+
+        if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style)
+            ApplyDeclarations(style, ref color, ref bold, ref italic, ref size, ref outline);
+
+        context.Font.Push(MakeFont(size, bold, italic));
+        context.Color.Push(color);
+        OutlineStack.Push(outline);
+    }
+
+    public void PopDrawContext(MarkupNode node, MarkupDrawingContext context) {
+        if (context.Font.Count > 1)
+            context.Font.Pop();
+        if (context.Color.Count > 1)
+            context.Color.Pop();
+        if (OutlineStack.Count > 0)
+            OutlineStack.Pop();
+    }
+
+    private static void ApplyDeclarations(string declarations, ref Color color, ref bool bold, ref bool italic, ref int size,
+        ref (Color Color, float Width)? outline) {
+        foreach (Match declaration in StyleDeclaration.Matches(declarations)) {
+            var property = declaration.Groups[1].Value.Trim().ToLowerInvariant();
+            var value = declaration.Groups[2].Value.Trim();
+            switch (property) {
+                case "color":
+                    if (TryParseCssColor(value, out var styleColor))
+                        color = styleColor;
+                    break;
+                case "font-weight":
+                    bold = value.Equals("bold", StringComparison.OrdinalIgnoreCase) || value.Equals("bolder", StringComparison.OrdinalIgnoreCase)
+                           || (int.TryParse(value, out var weight) && weight >= 600);
+                    break;
+                case "font-style":
+                    italic = value.Equals("italic", StringComparison.OrdinalIgnoreCase) || value.Equals("oblique", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "font-size":
+                    if (TryParseCssSize(value, size, out var newSize))
+                        size = newSize;
+                    break;
+                case "-dm-text-outline":
+                    outline = ParseOutline(value);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>"-dm-text-outline: 1px black" (also "none", and the sharp/square keywords BYOND accepts).</summary>
+    private static (Color Color, float Width)? ParseOutline(string value) {
+        var width = 1f;
+        Color? color = null;
+        foreach (var part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
+            var token = part.Trim().ToLowerInvariant();
+            if (token == "none")
+                return null;
+            if (token.EndsWith("px") && float.TryParse(token[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out var px))
+                width = px;
+            else if (token is "sharp" or "square")
+                continue;
+            else if (TryParseCssColor(part, out var parsed))
+                color = parsed;
+        }
+
+        return width > 0 ? (color ?? Color.Black, width) : null;
+    }
+
+    private static int CurrentSize(MarkupDrawingContext context) {
+        if (context.Font.TryPeek(out var font)) {
+            if (FontStyles.TryGetValue(font, out var known))
+                return known.Size;
+
+            switch (font) {
+                case VectorFont vector:
+                    return vector.Size;
+                case StackedFont { Stack.Length: > 0 } stacked when stacked.Stack[0] is VectorFont first:
+                    return first.Size;
+            }
+        }
+
+        return 8;
+    }
+
+    private static (bool Bold, bool Italic) CurrentStyle(MarkupDrawingContext context) =>
+        context.Font.TryPeek(out var font) && FontStyles.TryGetValue(font, out var known) ? (known.Bold, known.Italic) : (false, false);
+
+    private static Font MakeFont(int size, bool bold, bool italic) {
+        size = Math.Max(size, 1);
+        if (Fonts.TryGetValue((size, bold, italic), out var cached))
+            return cached;
+
+        var file = (bold, italic) switch {
+            (true, true) => "/Fonts/NotoSans-BoldItalic.ttf",
+            (true, false) => "/Fonts/NotoSans-Bold.ttf",
+            (false, true) => "/Fonts/NotoSans-Italic.ttf",
+            _ => "/Fonts/NotoSans-Regular.ttf"
+        };
+
+        var resource = IoCManager.Resolve<IResourceCache>().GetResource<FontResource>(file);
+        var font = new VectorFont(resource, size);
+        Fonts[(size, bold, italic)] = font;
+        FontStyles[font] = (size, bold, italic);
+        return font;
+    }
+
+    /// <summary>CSS colors: #rgb, #rrggbb, #rrggbbaa, rgb()/rgba(), and color names.</summary>
+    public static bool TryParseCssColor(string value, out Color color) {
+        value = value.Trim().TrimEnd(';').Trim();
+        if (value.StartsWith("rgb", StringComparison.OrdinalIgnoreCase)) {
+            var open = value.IndexOf('(');
+            var close = value.LastIndexOf(')');
+            if (open > 0 && close > open) {
+                var parts = value.Substring(open + 1, close - open - 1).Split(',', StringSplitOptions.TrimEntries);
+                if (parts.Length >= 3
+                    && byte.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
+                    && byte.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var g)
+                    && byte.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var b)) {
+                    var a = 1f;
+                    if (parts.Length >= 4)
+                        float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a);
+                    color = new Color(r, g, b, (byte)Math.Clamp(a * 255, 0, 255));
+                    return true;
+                }
+            }
+
+            color = default;
+            return false;
+        }
+
+        if (value.StartsWith('#') && value.Length == 4)
+            value = $"#{value[1]}{value[1]}{value[2]}{value[2]}{value[3]}{value[3]}";
+
+        if (Color.TryFromHex(value, out var hex)) {
+            color = hex;
+            return true;
+        }
+
+        return Color.TryFromName(value, out color);
+    }
+
+    /// <summary>CSS font sizes in pt, px or a keyword, as a font size in points.</summary>
+    private static bool TryParseCssSize(string value, int current, out int size) {
+        value = value.Trim().ToLowerInvariant();
+        size = current;
+        if (value.EndsWith("pt") && float.TryParse(value[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out var points)) {
+            size = (int)MathF.Round(points);
+            return true;
+        }
+
+        if (value.EndsWith("px") && float.TryParse(value[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out var pixels)) {
+            size = (int)MathF.Round(pixels * 0.75f);
+            return true;
+        }
+
+        if (value.EndsWith('%') && float.TryParse(value[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)) {
+            size = (int)MathF.Round(current * percent / 100f);
+            return true;
+        }
+
+        size = value switch {
+            "xx-small" => 6, "x-small" => 7, "small" => 8, "medium" => 10,
+            "large" => 12, "x-large" => 14, "xx-large" => 18,
+            "smaller" => Math.Max(current - 2, 1), "larger" => current + 2,
+            _ => current
+        };
+        return size != current;
+    }
+}
+
+[UsedImplicitly] public sealed class TagHtmlB : HtmlStyleTag { public override string Name => "b"; protected override bool ForceBold => true; }
+[UsedImplicitly] public sealed class TagHtmlStrong : HtmlStyleTag { public override string Name => "strong"; protected override bool ForceBold => true; }
+[UsedImplicitly] public sealed class TagHtmlI : HtmlStyleTag { public override string Name => "i"; protected override bool ForceItalic => true; }
+[UsedImplicitly] public sealed class TagHtmlEm : HtmlStyleTag { public override string Name => "em"; protected override bool ForceItalic => true; }
+[UsedImplicitly] public sealed class TagHtmlSpan : HtmlStyleTag { public override string Name => "span"; }
+[UsedImplicitly] public sealed class TagHtmlDiv : HtmlStyleTag { public override string Name => "div"; }
+[UsedImplicitly] public sealed class TagHtmlP : HtmlStyleTag { public override string Name => "p"; }
+[UsedImplicitly] public sealed class TagHtmlCenter : HtmlStyleTag { public override string Name => "center"; }

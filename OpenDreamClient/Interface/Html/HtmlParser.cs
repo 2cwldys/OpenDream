@@ -257,9 +257,9 @@ public static class HtmlParser {
                     parameter = new(color);
                     break;
                 default:
-                    if (WarnedAttributes.Add(attributeName))
-                        Sawmill.Debug($"Unimplemented HTML attribute \"{attributeName}\"");
-                    continue;
+                    // Kept as text (style, align, face, class, ...): the tags and the maptext layout read them.
+                    parameter = new(attributeTextValue);
+                    break;
             }
 
             parsedAttributes.Add(attributeName, parameter);
