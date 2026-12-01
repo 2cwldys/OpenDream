@@ -141,17 +141,17 @@ namespace OpenDreamRuntime.Procs {
                 if (list is WorldContentsList)
                     return new WorldContentsEnumerator(atomManager, filterType);
 
-                var values = list.ToArray();
+                var values = LoopSnapshot.Rent(list, out var count);
                 var assocValues = list.IsAssociative ? list.CopyPairs() : null;
-                foreach (var copiedValue in values)
-                    copiedValue.IncRef();
+                for (int i = 0; i < count; i++)
+                    values[i].IncRef();
                 if (assocValues != null)
                     foreach (var copiedAssocValue in assocValues.Values)
                         copiedAssocValue.IncRef();
 
                 return filterType == null
-                    ? new DreamValueArrayEnumerator(values, assocValues)
-                    : new FilteredDreamValueArrayEnumerator(values, assocValues, filterType);
+                    ? new DreamValueArrayEnumerator(values, count, assocValues, pooled: true)
+                    : new FilteredDreamValueArrayEnumerator(values, count, assocValues, filterType, pooled: true);
             }
 
             // BYOND ignores all floats, strings, types, etc. here and just doesn't run the loop.

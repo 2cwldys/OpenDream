@@ -71,7 +71,19 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     public Vector2i TotalPixelOffset => PixelOffset + PixelOffset2;
 
     [NonSerialized] private readonly SharedAppearanceSystem? _appearanceSystem;
-    [NonSerialized] private bool _needsFinalizer;
+    /// <summary>
+    /// Releases the registered id once this appearance is unreachable. Only registered appearances get one: a finalizer
+    /// on the appearance itself made every temporary copy finalizable, which kept them alive for an extra collection
+    /// and pushed them into the older generations.
+    /// </summary>
+    [NonSerialized] private RegistrationFinalizer? _registrationFinalizer;
+
+    private sealed class RegistrationFinalizer(ImmutableAppearance owner) {
+        ~RegistrationFinalizer() {
+            if (owner._registeredId is not null)
+                owner._appearanceSystem!.RemoveAppearance(owner);
+        }
+    }
     [NonSerialized] private int? _storedHashCode;
     [NonSerialized] private List<uint>? _overlayIDs;
     [NonSerialized] private List<uint>? _underlayIDs;
@@ -124,14 +136,9 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         }
     }
 
-    ~ImmutableAppearance() {
-        if(_needsFinalizer && _registeredId is not null)
-            _appearanceSystem!.RemoveAppearance(this);
-    }
-
     public void MarkRegistered(uint registeredId){
         _registeredId = registeredId;
-        _needsFinalizer = true;
+        _registrationFinalizer ??= new RegistrationFinalizer(this);
     }
 
     //this should only be called client-side, after network transfer

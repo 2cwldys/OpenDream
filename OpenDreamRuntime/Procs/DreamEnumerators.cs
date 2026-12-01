@@ -1,7 +1,37 @@
-﻿using OpenDreamRuntime.Objects;
+﻿using System.Buffers;
+using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 
 namespace OpenDreamRuntime.Procs;
+
+/// <summary>
+/// The snapshot a list loop walks (BYOND loops over a copy, so changes to the list during the loop don't affect it).
+/// The copy is rented from a shared pool and handed back when the loop ends, instead of becoming garbage.
+/// </summary>
+internal static class LoopSnapshot {
+    public static DreamValue[] Rent(IDreamList list, out int count) {
+        var pool = ArrayPool<DreamValue>.Shared;
+        var buffer = pool.Rent(Math.Max(list.GetLength(), 1));
+        count = 0;
+        foreach (var value in list.Enumerate()) {
+            if (count == buffer.Length) {
+                var bigger = pool.Rent(buffer.Length * 2);
+                Array.Copy(buffer, bigger, count);
+                pool.Return(buffer, clearArray: true);
+                buffer = bigger;
+            }
+
+            buffer[count++] = value;
+        }
+
+        return buffer;
+    }
+
+    public static void Return(DreamValue[] buffer) {
+        if (buffer.Length != 0)
+            ArrayPool<DreamValue>.Shared.Return(buffer, clearArray: true);
+    }
+}
 
 public interface IDreamValueEnumerator : IDisposable {
     /// <summary>
@@ -69,13 +99,16 @@ internal sealed class DreamObjectEnumerator(IEnumerable<DreamObject> dreamObject
 /// Enumerates over an array of DreamValues
 /// <code>for (var/i in list(1, 2, 3))</code>
 /// </summary>
-internal sealed class DreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues) : IDreamValueEnumerator {
+internal sealed class DreamValueArrayEnumerator(DreamValue[] values, int count, Dictionary<DreamValue, DreamValue>? assocValues, bool pooled = false) : IDreamValueEnumerator {
     private int _current = -1;
+    private bool _disposed;
+
+    public DreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues) : this(values, values.Length, assocValues) { }
 
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         _current++;
 
-        bool success = _current < values.Length;
+        bool success = _current < count;
         var value = success ? values[_current] : DreamValue.Null;
 
         // Assign regardless of success
@@ -86,11 +119,17 @@ internal sealed class DreamValueArrayEnumerator(DreamValue[] values, Dictionary<
     }
 
     public void Dispose() {
-        foreach (var value in values)
-            value.Dispose();
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        for (int i = 0; i < count; i++)
+            values[i].Dispose();
         if (assocValues != null)
             foreach (var assocValue in assocValues.Values)
                 assocValue.Dispose();
+        if (pooled)
+            LoopSnapshot.Return(values);
     }
 }
 
@@ -98,14 +137,15 @@ internal sealed class DreamValueArrayEnumerator(DreamValue[] values, Dictionary<
 /// Enumerates over an array of DreamValues, filtering for a certain type
 /// <code>for (var/obj/item/I in contents)</code>
 /// </summary>
-internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues, TreeEntry filterType)
+internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, int count, Dictionary<DreamValue, DreamValue>? assocValues, TreeEntry filterType, bool pooled = false)
     : IDreamValueEnumerator {
     private int _current = -1;
+    private bool _disposed;
 
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         do {
             _current++;
-            if (_current >= values.Length) {
+            if (_current >= count) {
                 state.AssignReference(reference, DreamValue.Null);
                 state.AssignReference(assocReference, DreamValue.Null);
                 return false;
@@ -125,12 +165,18 @@ internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, Dic
     }
 
     public void Dispose() {
-        for (int i = _current + 1; i < values.Length; i++)
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        for (int i = _current + 1; i < count; i++)
             values[i].Dispose();
 
         if (assocValues != null)
             foreach (var assocValue in assocValues.Values)
                 assocValue.Dispose();
+        if (pooled)
+            LoopSnapshot.Return(values);
     }
 }
 
