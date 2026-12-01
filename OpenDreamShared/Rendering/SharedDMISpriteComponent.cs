@@ -11,9 +11,9 @@ public abstract partial class SharedDMISpriteComponent : Component {
     [Serializable, NetSerializable]
     public sealed class DMISpriteComponentState : ComponentState {
         public readonly uint? AppearanceId;
-        public readonly ScreenLocation ScreenLocation;
+        public readonly ScreenLocation? ScreenLocation;
 
-        public DMISpriteComponentState(uint? appearanceId, ScreenLocation screenLocation) {
+        public DMISpriteComponentState(uint? appearanceId, ScreenLocation? screenLocation) {
             AppearanceId = appearanceId;
             ScreenLocation = screenLocation;
         }

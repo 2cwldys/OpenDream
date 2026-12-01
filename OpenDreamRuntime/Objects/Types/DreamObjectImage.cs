@@ -287,6 +287,15 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     protected override void HandleDeletion() {
+        // A deleted image leaves every client's images, as in BYOND. It used to stay listed on the server and the
+        // client: games that replace images often (a vision cone on every step) piled up dead entries that the
+        // client walked for every sprite, every frame.
+        var self = new DreamValue(this);
+        foreach (var connection in DreamManager.Connections) {
+            if (connection.Client is { } client && client.Images.ContainsKey(self))
+                client.Images.Remove(self);
+        }
+
         if (Entity != EntityUid.Invalid) {
             EntityManager.DeleteEntity(Entity);
         }

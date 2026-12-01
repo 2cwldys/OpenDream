@@ -233,6 +233,8 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     private void SetScreenLoc(string? screenLoc) {
         _screenLoc = screenLoc;
-        AtomManager.SetMovableScreenLoc(this, !string.IsNullOrEmpty(screenLoc) ? new ScreenLocation(screenLoc) : new ScreenLocation(0, 0, 0, 0));
+        // No screen_loc means not drawn, as in BYOND (games hide HUD objects by nulling it); it used to become
+        // (0,0) and draw one tile beyond the bottom-left corner of the view.
+        AtomManager.SetMovableScreenLoc(this, !string.IsNullOrEmpty(screenLoc) ? new ScreenLocation(screenLoc) : null);
     }
 }

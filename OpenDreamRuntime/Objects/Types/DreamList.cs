@@ -1405,6 +1405,12 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
+        // client.screen holds an object once, as in BYOND. A second add used to make a duplicate: after "screen +=
+        // x" twice and "-= x" once, the client had dropped x (it keeps a set) while the server still listed it, so
+        // a later "|= x" did nothing and the icon stayed invisible.
+        if (_screenObjects.Contains(value))
+            return;
+
         screenOverlaySystem?.AddScreenObject(connection, movable);
         _screenObjects.Add(value);
         value.IncRef();
