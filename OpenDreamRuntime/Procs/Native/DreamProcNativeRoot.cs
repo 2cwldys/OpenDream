@@ -383,9 +383,9 @@ internal static class DreamProcNativeRoot {
             srcFile = bundle.ResourceManager.LoadResource(srcPath);
         }
 
-        if (srcFile?.ResourceData == null) {
-            throw new DMException($"Bad src file {arg1}");
-        }
+        // A source that does not exist (or cannot be read) is a failed copy, as in BYOND: 0, not a runtime error.
+        if (srcFile?.ResourceData == null)
+            return new DreamValue(0);
 
         var arg2 = bundle.GetArgument(1, "Dst");
         if (!arg2.TryGetValueAsString(out var dst)) {
@@ -1667,13 +1667,8 @@ internal static class DreamProcNativeRoot {
         byte[] bytes;
 
         if (arg.TryGetValueAsDreamResource(out DreamResource? resource)) {
-            byte[]? filebytes = resource.ResourceData;
-
-            if (filebytes == null) {
-                return DreamValue.Null;
-            }
-
-            bytes = filebytes;
+            // A file that does not exist hashes as empty content, as in BYOND (d41d8cd98f00b204e9800998ecf8427e).
+            bytes = resource.ResourceData ?? Array.Empty<byte>();
         } else if (arg.TryGetValueAsString(out string? textdata)) {
             bytes = Encoding.UTF8.GetBytes(textdata);
         } else {
