@@ -2179,9 +2179,18 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 state.Thread.LastAnimatedObject = new DreamValue(obj);
-                if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) { //TODO animate filters
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
+
+                // A filter animates as part of the atom it is on, as in BYOND: the owner's appearance animates with
+                // only this filter's values changed (chains, loops, parallel and easing as for any appearance).
+                DreamObjectFilter? animatedFilter = null;
+                if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) {
+                    if (obj is not DreamObjectFilter { AttachedTo: { Owner.Deleted: false } filterList } filterObject) {
+                        state.Push(DreamValue.Null);
+                        return ProcStatus.Continue;
+                    }
+
+                    animatedFilter = filterObject;
+                    obj = filterList.Owner;
                 }
 
                 arguments.TryGetValue("time", out var timeArg);
@@ -2207,6 +2216,31 @@ namespace OpenDreamRuntime.Procs {
 
                 var atomManager = state.Proc.AtomManager;
                 var duration = TimeSpan.FromMilliseconds(time * 100);
+
+                if (animatedFilter != null) {
+                    var oldFilter = animatedFilter.Filter;
+                    var newFilter = oldFilter;
+                    foreach (var arg in arguments) {
+                        if (arg.Key is "Object" or "object" or "time" or "loop" or "easing" or "flags" or "delay")
+                            continue;
+                        try {
+                            newFilter = DreamFilterHelpers.SetVar(newFilter, arg.Key, arg.Value);
+                        } catch (DMException) {
+                            // not a var of this filter type: BYOND ignores it too
+                        }
+                    }
+
+                    atomManager.AnimateAppearance(obj, duration, (AnimationEasing)easing, loop, flags, delay, chainAnim, appearance => {
+                        var index = appearance.Filters.IndexOf(oldFilter);
+                        if (index >= 0)
+                            appearance.Filters[index] = newFilter;
+                    });
+
+                    animatedFilter.Filter = newFilter;
+                    state.Push(DreamValue.Null);
+                    return ProcStatus.Continue;
+                }
+
                 atomManager.AnimateAppearance(obj, duration, (AnimationEasing)easing, loop, flags, delay, chainAnim, appearance => {
                     bool isRelative = flags.HasFlag(AnimationFlags.AnimationRelative);
 

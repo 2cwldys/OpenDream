@@ -1184,6 +1184,9 @@ public sealed class DreamVisContentsList : DreamList {
 // atom.filters list
 // Operates on an object's appearance
 public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject owner) : DreamList(listDef, 0) {
+    /// <summary>The atom (or image) whose filters these are.</summary>
+    public DreamObject Owner => owner;
+
     /// <summary>
     /// One object per filter on this list, reused every time that filter is read so all references see the same values
     /// </summary>

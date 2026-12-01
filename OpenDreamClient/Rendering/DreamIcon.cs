@@ -437,6 +437,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _animatedAppearance.Transform[5] = (1.0f-factor)*_appearance.Transform[5] + (factor * endAppearance.Transform[5]);
             }
 
+            // Filters (animate() on a filter animates its owner with that filter changed): filters at the same
+            // position blend from start to end, as BYOND animates them.
+            if (endAppearance.Filters.Length == _appearance.Filters.Length && _animatedAppearance.Filters.Count == endAppearance.Filters.Length) {
+                for (int filterIndex = 0; filterIndex < endAppearance.Filters.Length; filterIndex++) {
+                    if (!endAppearance.Filters[filterIndex].Equals(_appearance.Filters[filterIndex]))
+                        _animatedAppearance.Filters[filterIndex] = DreamFilterInterpolation.Interpolate(_appearance.Filters[filterIndex], endAppearance.Filters[filterIndex], factor);
+                }
+            }
+
             if (timeFactor >= 1f) {
                 toRemove ??= new();
                 toRemove.Add(animation);
