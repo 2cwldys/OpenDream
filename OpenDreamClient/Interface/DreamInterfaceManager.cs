@@ -355,7 +355,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void RxFontResources(MsgFontResources msg) {
         foreach (var path in msg.Paths) {
-            var fileName = Path.GetFileName(path);
+            var fileName = OpenDreamClient.Interface.Html.MaptextFonts.FileName(path);
             _dreamResource.LookupResourceAsync(path, id => {
                 _dreamResource.LoadResourceAsync<DreamResource>(id, resource => {
                     using var stream = new MemoryStream();

@@ -33,7 +33,21 @@ public static class MaptextFonts {
         var path = Root / relative;
         foreach (var family in FamilyNames(data))
             Families[family] = path;
-        Families[Path.GetFileNameWithoutExtension(fileName)] = path;
+        Families[FileStem(fileName)] = path;
+    }
+
+    // String handling instead of System.IO.Path, which the content sandbox does not allow on the client.
+    /// <summary>The last part of a path ("fonts/Grand9K.ttf" -> "Grand9K.ttf").</summary>
+    public static string FileName(string path) {
+        var slash = Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\'));
+        return slash < 0 ? path : path.Substring(slash + 1);
+    }
+
+    /// <summary>A file name without its extension ("Grand9K.ttf" -> "Grand9K").</summary>
+    public static string FileStem(string path) {
+        var name = FileName(path);
+        var dot = name.LastIndexOf('.');
+        return dot <= 0 ? name : name.Substring(0, dot);
     }
 
     /// <summary>The first family of a CSS font-family list that is a registered game font.</summary>

@@ -96,7 +96,7 @@
   kind: source
   path: "/Shaders/bloom.swsl"
   params:
-    threshold: 0
+    threshold: "#000000FF"
     size: 1    
     offset: 0
     alpha: 0
@@ -160,7 +160,7 @@
     x: 0
     y: 0   
     size: 0
-    color: 0
+    color: "#FFFFFFFF"
     offset: 0
     density: 0
     threshold: 0
