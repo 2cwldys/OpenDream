@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using OpenDreamClient.Resources;
+using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
@@ -27,6 +29,12 @@ public sealed partial class ControlWindow : InterfaceControl {
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
 
+    // The window's own background-color and image (image-mode center, stretch or tile), drawn behind its controls.
+    // A real OS window also gets the colour on its root; a pane only has these.
+    private PanelContainer _background = default!;
+    private TextureRect _backgroundImage = default!;
+    private string _loadedImage = string.Empty;
+
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
     private string _currentStatus = string.Empty;
@@ -41,6 +49,8 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     protected override void UpdateElementDescriptor() {
         // Don't call base.UpdateElementDescriptor();
+
+        UpdateBackground();
 
         _menuContainer.RemoveAllChildren();
         if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
@@ -265,9 +275,47 @@ public sealed partial class ControlWindow : InterfaceControl {
         _canvas.Children.Add(control.UIElement);
     }
 
+    private void UpdateBackground() {
+        var color = WindowDescriptor.BackgroundColor.Value;
+        _background.PanelOverride = new StyleBoxFlat(color != Color.Transparent ? color : Color.Transparent);
+
+        _backgroundImage.Stretch = WindowDescriptor.ImageMode.Value switch {
+            "center" => TextureRect.StretchMode.KeepCentered,
+            "tile" => TextureRect.StretchMode.Tile,
+            _ => TextureRect.StretchMode.Scale
+        };
+
+        var image = WindowDescriptor.Image.AsRaw().Replace("\\", "/");
+        if (image == _loadedImage)
+            return;
+
+        _loadedImage = image;
+        if (string.IsNullOrEmpty(image)) {
+            _backgroundImage.Texture = null;
+            _backgroundImage.Visible = false;
+            return;
+        }
+
+        var resourceManager = IoCManager.Resolve<IDreamResourceManager>();
+        resourceManager.LookupResourceAsync(image,
+            resourceId => resourceManager.LoadResourceAsync<DMIResource>(resourceId, dmi => {
+                if (_loadedImage != image)
+                    return; // replaced while loading
+                _backgroundImage.Texture = dmi.Texture;
+                _backgroundImage.Visible = true;
+            }),
+            () => _sawmill.Warning($"Window {ElementDescriptor.Id.AsRaw()}: image {image} not found"));
+    }
+
     // Because of how windows are not always real windows,
     // UIControl contains the *contents* of the window, not the actual OS window itself.
     protected override Control CreateUIElement() {
+        _backgroundImage = new TextureRect {
+            RectClipContent = true,
+            Visible = false,
+            MouseFilter = Control.MouseFilterMode.Ignore
+        };
+
         var container = new BoxContainer {
             RectClipContent = true,
             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -276,9 +324,16 @@ public sealed partial class ControlWindow : InterfaceControl {
                     PanelOverride = new StyleBoxFlat(Color.White),
                     HorizontalExpand = true
                 }),
-                (_canvas = new LayoutContainer {
-                    InheritChildMeasure = false,
-                    VerticalExpand = true
+                (_background = new PanelContainer {
+                    VerticalExpand = true,
+                    HorizontalExpand = true,
+                    Children = {
+                        _backgroundImage,
+                        (_canvas = new LayoutContainer {
+                            InheritChildMeasure = false,
+                            VerticalExpand = true
+                        })
+                    }
                 })
             }
         };

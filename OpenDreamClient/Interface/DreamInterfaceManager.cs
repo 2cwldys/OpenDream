@@ -498,6 +498,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void RunCommand(string fullCommand, bool repeating = false) {
+        // A whole command in double quotes (winset(src, null, "command=\".output tgui_say.browser:update ...\""),
+        // which opens the tgui say box) runs without them, as in BYOND.
+        fullCommand = fullCommand?.Trim() ?? string.Empty;
+        if (fullCommand.Length >= 2 && fullCommand[0] == '"' && fullCommand[^1] == '"' && fullCommand.IndexOf('"', 1) == fullCommand.Length - 1)
+            fullCommand = fullCommand.Substring(1, fullCommand.Length - 2);
+
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");

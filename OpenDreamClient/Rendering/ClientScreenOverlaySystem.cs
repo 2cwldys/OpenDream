@@ -3,9 +3,25 @@
 namespace OpenDreamClient.Rendering;
 
 internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySystem {
-    public readonly HashSet<EntityUid> ScreenObjects = new();
+    // Network ids, resolved when read: the add event for an object created in the same server tick can arrive before
+    // the object itself, and resolving it then gave an invalid id, so the object never showed until it was re-added.
+    private readonly HashSet<NetEntity> _screenObjects = new();
+    private readonly List<EntityUid> _resolved = new();
 
     [Dependency] private IEntityManager _entityManager = default!;
+
+    /// <summary>The screen objects that exist on this client right now.</summary>
+    public IReadOnlyList<EntityUid> ScreenObjects {
+        get {
+            _resolved.Clear();
+            foreach (var netEntity in _screenObjects) {
+                if (_entityManager.TryGetEntity(netEntity, out var entity))
+                    _resolved.Add(entity.Value);
+            }
+
+            return _resolved;
+        }
+    }
 
     public override void Initialize() {
         SubscribeNetworkEvent<AddScreenObjectEvent>(OnAddScreenObject);
@@ -13,16 +29,15 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     }
 
     public override void Shutdown() {
-        ScreenObjects.Clear();
+        _screenObjects.Clear();
+        _resolved.Clear();
     }
 
     private void OnAddScreenObject(AddScreenObjectEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.ScreenObject);
-        ScreenObjects.Add(ent);
+        _screenObjects.Add(e.ScreenObject);
     }
 
     private void OnRemoveScreenObject(RemoveScreenObjectEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.ScreenObject);
-        ScreenObjects.Remove(ent);
+        _screenObjects.Remove(e.ScreenObject);
     }
 }
