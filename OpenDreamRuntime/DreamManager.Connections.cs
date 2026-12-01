@@ -75,6 +75,7 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgSound>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>();
         _netManager.RegisterNetMessage<MsgClientColor>();
+        _netManager.RegisterNetMessage<MsgFontResources>();
         _netManager.RegisterNetMessage<MsgAllAppearances>();
 
         var topicPort = _config.GetCVar(OpenDreamCVars.TopicPort);
@@ -289,6 +290,8 @@ public sealed partial class DreamManager {
                 };
 
                 e.Session.Channel.SendMessage(msgLoadInterface);
+                // The game's fonts, usable by family name in maptext as in BYOND.
+                e.Session.Channel.SendMessage(new MsgFontResources { Paths = _dreamResourceManager.FontResourcePaths });
                 break;
 
             case SessionStatus.InGame: {

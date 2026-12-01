@@ -19,7 +19,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
     // One font per size and face, shared by every element: fonts are not created per tag, and a nested
     // element can tell whether the font it inherits is the bold or italic face.
     private static readonly Dictionary<(int Size, bool Bold, bool Italic), VectorFont> Fonts = new();
-    private static readonly Dictionary<Font, (int Size, bool Bold, bool Italic)> FontStyles = new();
+    private static readonly Dictionary<Font, (int Size, bool Bold, bool Italic, string? Family)> FontStyles = new();
 
     // The map control's style parameter (skin.dmf), which BYOND applies to all maptext: class name -> declarations.
     private static readonly Dictionary<string, string> Stylesheet = new();
@@ -57,7 +57,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
     public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
         var color = context.Color.TryPeek(out var current) ? current : Color.White;
         var size = CurrentSize(context);
-        var (bold, italic) = CurrentStyle(context);
+        var (bold, italic, family) = CurrentStyle(context);
         bold |= ForceBold;
         italic |= ForceItalic;
 
@@ -70,14 +70,17 @@ public class HtmlStyleTag : IMarkupTagHandler {
         if (node.Attributes.TryGetValue("class", out var classAttribute) && classAttribute.StringValue is { } classes) {
             foreach (var className in classes.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
                 if (Stylesheet.TryGetValue(className.ToLowerInvariant(), out var declarations))
-                    ApplyDeclarations(declarations, ref color, ref bold, ref italic, ref size, ref outline);
+                    ApplyDeclarations(declarations, ref color, ref bold, ref italic, ref size, ref outline, ref family);
             }
         }
 
         if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style)
-            ApplyDeclarations(style, ref color, ref bold, ref italic, ref size, ref outline);
+            ApplyDeclarations(style, ref color, ref bold, ref italic, ref size, ref outline, ref family);
 
-        context.Font.Push(MakeFont(size, bold, italic));
+        if (node.Attributes.TryGetValue("face", out var faceAttribute) && faceAttribute.StringValue is { } face)
+            family = face;
+
+        context.Font.Push(MakeFont(size, bold, italic, family));
         context.Color.Push(color);
         OutlineStack.Push(outline);
     }
@@ -92,7 +95,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
     }
 
     private static void ApplyDeclarations(string declarations, ref Color color, ref bool bold, ref bool italic, ref int size,
-        ref (Color Color, float Width)? outline) {
+        ref (Color Color, float Width)? outline, ref string? family) {
         foreach (Match declaration in StyleDeclaration.Matches(declarations)) {
             var property = declaration.Groups[1].Value.Trim().ToLowerInvariant();
             var value = declaration.Groups[2].Value.Trim();
@@ -114,6 +117,9 @@ public class HtmlStyleTag : IMarkupTagHandler {
                     break;
                 case "-dm-text-outline":
                     outline = ParseOutline(value);
+                    break;
+                case "font-family":
+                    family = value;
                     break;
             }
         }
@@ -154,11 +160,31 @@ public class HtmlStyleTag : IMarkupTagHandler {
         return 8;
     }
 
-    private static (bool Bold, bool Italic) CurrentStyle(MarkupDrawingContext context) =>
-        context.Font.TryPeek(out var font) && FontStyles.TryGetValue(font, out var known) ? (known.Bold, known.Italic) : (false, false);
+    private static (bool Bold, bool Italic, string? Family) CurrentStyle(MarkupDrawingContext context) =>
+        context.Font.TryPeek(out var font) && FontStyles.TryGetValue(font, out var known) ? (known.Bold, known.Italic, known.Family) : (false, false, null);
 
-    private static Font MakeFont(int size, bool bold, bool italic) {
+    /// <summary>
+    /// The map control's font (BYOND's default for maptext naming none), once the game's font file has arrived;
+    /// null until then.
+    /// </summary>
+    public static Font? MapDefaultFont() {
+        var family = MaptextFonts.DefaultFamily;
+        if (string.IsNullOrEmpty(family))
+            return null;
+        var size = Math.Max(MaptextFonts.DefaultSize ?? 8, 1);
+        return MaptextFonts.TryGetFont(family, size, out _) ? MakeFont(size, false, false, family) : null;
+    }
+
+    private static Font MakeFont(int size, bool bold, bool italic, string? family) {
         size = Math.Max(size, 1);
+
+        // A game font named by font-family (BYOND has every font in the resource cache by family name). It has one
+        // face, as most pixel fonts do, so bold and italic keep it.
+        if (MaptextFonts.TryGetFont(family, size, out var gameFont)) {
+            FontStyles[gameFont] = (size, bold, italic, family);
+            return gameFont;
+        }
+
         if (Fonts.TryGetValue((size, bold, italic), out var cached))
             return cached;
 
@@ -172,7 +198,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
         var resource = IoCManager.Resolve<IResourceCache>().GetResource<FontResource>(file);
         var font = new VectorFont(resource, size);
         Fonts[(size, bold, italic)] = font;
-        FontStyles[font] = (size, bold, italic);
+        FontStyles[font] = (size, bold, italic, null);
         return font;
     }
 

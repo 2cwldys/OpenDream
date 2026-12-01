@@ -32,8 +32,13 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.Letterbox = MapDescriptor.Letterbox.Value;
 
         // BYOND applies the map control's style to all maptext.
-        if (MapDescriptor.IsDefault.Value)
+        if (MapDescriptor.IsDefault.Value) {
             OpenDreamClient.Interface.Html.Tags.HtmlStyleTag.SetStylesheet(MapDescriptor.Style.Value);
+            // ...and its font is the default for maptext that names none.
+            OpenDreamClient.Interface.Html.MaptextFonts.DefaultFamily = MapDescriptor.FontFamily.Value;
+            OpenDreamClient.Interface.Html.MaptextFonts.DefaultSize =
+                MapDescriptor.FontSize.Value > 0 ? (int)MathF.Round(MapDescriptor.FontSize.Value) : null;
+        }
 
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
             "blur" => ScalingViewportStretchMode.Bilinear,

@@ -138,6 +138,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _netManager.RegisterNetMessage<MsgClientColor>(RxClientColor);
+        _netManager.RegisterNetMessage<MsgFontResources>(RxFontResources);
         _clyde.OnWindowFocused += OnWindowFocused;
     }
 
@@ -349,6 +350,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             ColorMatrix.Interpolate(in _clientColorFrom, in _clientColorTo, Math.Max(progress, 0f), out var current);
             return current;
+        }
+    }
+
+    private void RxFontResources(MsgFontResources msg) {
+        foreach (var path in msg.Paths) {
+            var fileName = Path.GetFileName(path);
+            _dreamResource.LookupResourceAsync(path, id => {
+                _dreamResource.LoadResourceAsync<DreamResource>(id, resource => {
+                    using var stream = new MemoryStream();
+                    resource.WriteTo(stream);
+                    OpenDreamClient.Interface.Html.MaptextFonts.Register(fileName, stream.ToArray());
+                });
+            }, () => _sawmill.Warning($"Font resource {path} could not be found"));
         }
     }
 

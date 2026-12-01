@@ -31,10 +31,11 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
 
             var (_, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
-            var lineHeight = _defaultFont.GetLineHeight(Scale);
+            var baseFont = HtmlStyleTag.MapDefaultFont() ?? _defaultFont;
+            var lineHeight = baseFont.GetLineHeight(Scale);
             var context = new MarkupDrawingContext();
             context.Color.Push(_defaultColor);
-            context.Font.Push(_defaultFont);
+            context.Font.Push(baseFont);
 
             // Lay every glyph out first, line by line: BYOND aligns each line inside the maptext box (center,
             // align=, text-align), which needs the line's width before anything is drawn.
@@ -189,12 +190,13 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
         // I am so deeply sorry for the person adding stuff to this in the future.
 
         var lineBreaks = new List<int>();
-        var height = _defaultFont.GetLineHeight(Scale);
+        var baseFont = HtmlStyleTag.MapDefaultFont() ?? _defaultFont;
+        var height = baseFont.GetLineHeight(Scale);
 
         int? breakLine;
         var wordWrap = new WordWrap(maxSizeX);
         var context = new MarkupDrawingContext();
-        context.Font.Push(_defaultFont);
+        context.Font.Push(baseFont);
         context.Color.Push(_defaultColor);
 
         // Go over every node.

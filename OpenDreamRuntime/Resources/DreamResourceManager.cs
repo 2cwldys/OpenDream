@@ -39,9 +39,15 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>();
     }
 
+    /// <summary>The font files among the compiled resources (.ttf, .otf), which clients may use in maptext.</summary>
+    public string[] FontResourcePaths { get; private set; } = [];
+
     public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
+        FontResourcePaths = resources
+            .Where(path => path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
 
         // An empty resource path is the console
         _resourceCache.Add(new ConsoleOutputResource());
