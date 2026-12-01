@@ -73,7 +73,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        _panel.PanelOverride = new StyleBoxFlat(Color.White); // Always white background
+        // The skin's background-color, as BYOND paints a browser control before and around its page; white
+        // only when the skin sets none.
+        _panel.PanelOverride = new StyleBoxFlat(ControlDescriptor.BackgroundColor.Value != Color.Transparent
+            ? ControlDescriptor.BackgroundColor.Value
+            : Color.White);
     }
 
     public override void Output(string value, string? jsFunction) {
@@ -183,10 +187,13 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         string? element = queryParams.Get("element");
         queryParams.Remove("element");
 
-        // Wrap each parameter in quotes so the entire value is used
+        // Wrap each parameter in quotes so the entire value is used.
+        // Not "id": it names the element the other parameters apply to (BYOND's byond://winset?id=x&...),
+        // and WinSet() looks it up as given, so a quoted id matched no element and the whole winset was
+        // dropped (every tgui Byond.winset(Byond.windowId, ...): showing, moving, resizing, closing).
         foreach (var paramKey in queryParams.AllKeys) {
             var paramValue = queryParams[paramKey];
-            if (paramValue == null)
+            if (paramValue == null || paramKey == "id")
                 continue;
 
             queryParams.Set(paramKey, $"\"{paramValue}\"");
