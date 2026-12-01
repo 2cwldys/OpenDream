@@ -73,9 +73,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (texture == null)
                     return;
 
-                handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
+                // GetTexture already applied the plane master's colour matrix (FullRenderTexture): not again here.
+                // Its alpha (lighting_alpha, a roof fading out) was never applied at all; it goes on with its colour.
+                handle.UseShader(overlay.GetBlendAndColorShader(Master, ignoreColor: true, useOverlayMode: true));
                 handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
-                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
+                var masterColor = Master.ColorToApply;
+                masterColor.A *= Master.AlphaToApply;
+                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), masterColor);
             }, new Color());
         }
     }

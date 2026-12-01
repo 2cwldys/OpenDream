@@ -314,6 +314,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
         } else {
             current.ColorToApply = icon.Appearance.Color;
             current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
+
+            // client.color colours the view through every plane master that lacks NO_CLIENT_COLOR, after the plane
+            // master's own colour, as in BYOND (HUD and fullscreen planes set the flag and stay untinted).
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.PlaneMaster) != 0 &&
+                (icon.Appearance.AppearanceFlags & AppearanceFlags.NoClientColor) == 0) {
+                var clientColor = _interfaceManager.ClientColor;
+                if (!clientColor.Equals(ColorMatrix.Identity))
+                    ColorMatrix.Multiply(in icon.Appearance.ColorMatrix, in clientColor, out current.ColorMatrixToApply);
+            }
+
             current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
             current.TransformToApply = iconAppearanceTransformMatrix;
             current.Plane = icon.Appearance.Plane;
@@ -675,13 +685,71 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }, new Color());
     }
 
+    /// <summary>
+    /// The planes in the order their contents must be rendered: a plane that reads another plane's render target
+    /// (a relay sprite's render_source, or a plane master filter's render_source such as an alpha mask) comes after
+    /// that plane, whatever their numbers; otherwise by plane number. Rendering strictly by number gave a lower
+    /// plane the previous frame of a higher one (the HUD relayed one frame late, light masks a frame behind).
+    /// </summary>
+    private List<int> OrderPlanesByRenderSources() {
+        var producer = new Dictionary<string, int>();
+        foreach (var (index, plane) in Planes) {
+            if (plane.Master?.RenderTarget is { Length: > 0 } target)
+                producer[target] = index;
+        }
+
+        var dependsOn = new Dictionary<int, HashSet<int>>();
+        void AddDependency(int consumer, string? source) {
+            if (string.IsNullOrEmpty(source) || !producer.TryGetValue(source, out var source_plane) || source_plane == consumer)
+                return;
+            if (!dependsOn.TryGetValue(consumer, out var set))
+                dependsOn[consumer] = set = new HashSet<int>();
+            set.Add(source_plane);
+        }
+
+        foreach (var (index, plane) in Planes) {
+            foreach (var sprite in plane.Sprites) {
+                if (sprite.HasRenderSource)
+                    AddDependency(index, sprite.RenderSource);
+            }
+
+            if (plane.Master?.MainIcon?.Appearance?.Filters is { } filters) {
+                foreach (var filter in filters) {
+                    AddDependency(index, filter switch {
+                        DreamFilterAlpha alpha => alpha.RenderSource,
+                        DreamFilterDisplace displace => displace.RenderSource,
+                        DreamFilterLayer layer => layer.RenderSource,
+                        _ => null
+                    });
+                }
+            }
+        }
+
+        var order = new List<int>(Planes.Count);
+        var done = new HashSet<int>();
+        var remaining = Planes.Keys.Order().ToList();
+        while (remaining.Count > 0) {
+            var next = remaining.FindIndex(index => !dependsOn.TryGetValue(index, out var needs) || needs.All(done.Contains));
+            if (next < 0)
+                next = 0; // a dependency loop: fall back to plane order for what is left
+            order.Add(remaining[next]);
+            done.Add(remaining[next]);
+            remaining.RemoveAt(next);
+        }
+
+        return order;
+    }
+
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB) {
         using (var _ = _prof.Group("draw planes map")) {
+            // Each plane's contents first, sources before the planes that read them...
+            foreach (int planeIndex in OrderPlanesByRenderSources())
+                Planes[planeIndex].Draw(this, handle, worldAABB);
+
+            // ...then composited onto the map by plane number, which is the layering.
             handle.RenderInRenderTarget(_baseRenderTarget!, () => {
                 foreach (int planeIndex in Planes.Keys.Order()) {
                     var plane = Planes[planeIndex];
-
-                    plane.Draw(this, handle, worldAABB);
 
                     if (plane.Master != null) {
                         // Don't draw this to the base render target if it has a RenderTarget starting with '*'

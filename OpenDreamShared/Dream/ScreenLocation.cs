@@ -77,7 +77,9 @@ public sealed class ScreenLocation {
         float x = (X + PixelOffsetX / tileSize);
         x += HorizontalAnchor switch {
             HorizontalAnchor.West or HorizontalAnchor.Left => 0,
-            HorizontalAnchor.Center => view.CenterX,
+            // BYOND's CENTER is the middle of the view: halfway between two tiles when the view is an even number
+            // of tiles across (games centre large screen icons on it). view.CenterX is whole tiles.
+            HorizontalAnchor.Center => (view.Width - 1) / 2f,
             HorizontalAnchor.East => view.Width - 1,
             HorizontalAnchor.Right => view.Width - (iconSize.X / tileSize),
             _ => throw new Exception($"Invalid horizontal anchor {HorizontalAnchor}")
@@ -86,7 +88,7 @@ public sealed class ScreenLocation {
         float y = (Y + PixelOffsetY / tileSize);
         y += VerticalAnchor switch {
             VerticalAnchor.South or VerticalAnchor.Bottom => 0,
-            VerticalAnchor.Center => view.CenterY,
+            VerticalAnchor.Center => (view.Height - 1) / 2f,
             VerticalAnchor.North => view.Height - 1,
             VerticalAnchor.Top => view.Height - (iconSize.Y / tileSize),
             _ => throw new Exception($"Invalid vertical anchor {VerticalAnchor}")
