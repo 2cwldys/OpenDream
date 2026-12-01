@@ -74,6 +74,7 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>(RxAckLoadInterface);
         _netManager.RegisterNetMessage<MsgSound>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>();
+        _netManager.RegisterNetMessage<MsgClientColor>();
         _netManager.RegisterNetMessage<MsgAllAppearances>();
 
         var topicPort = _config.GetCVar(OpenDreamCVars.TopicPort);

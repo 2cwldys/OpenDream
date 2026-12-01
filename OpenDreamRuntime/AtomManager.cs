@@ -596,8 +596,17 @@ public sealed partial class AtomManager {
             //TODO: animate area appearance
             //area appearance should be an overlay on turfs, so could maybe get away with animating that?
         } else if (atom is DreamObjectClient client) {
+            // client.color is the client var games animate (a fade of the whole view). Read the end colour from the
+            // animated appearance, starting from the current one so that an animation without color keeps it.
+            var target = MutableAppearance.Get();
+            var current = client.ClientColor;
+            target.SetColor(in current);
+            animate(target);
+            var end = target.ColorMatrix.Equals(ColorMatrix.Identity) ? new ColorMatrix(target.Color) : target.ColorMatrix;
+            if (!end.Equals(current))
+                client.SetClientColorMatrix(end, null, (float)duration.TotalSeconds);
+            target.Dispose();
             return;
-            //TODO: animate client appearance
         } else if (atom is DreamObjectFilter filter) {
             return;
             //TODO: animate filters

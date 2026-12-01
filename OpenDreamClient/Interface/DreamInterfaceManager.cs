@@ -23,6 +23,7 @@ using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using System.Linq;
 using System.Web;
+using ColorMatrix = OpenDreamShared.Dream.ColorMatrix;
 using Robust.Shared.Map;
 
 namespace OpenDreamClient.Interface;
@@ -136,6 +137,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgLoadInterface>(RxLoadInterface);
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
+        _netManager.RegisterNetMessage<MsgClientColor>(RxClientColor);
         _clyde.OnWindowFocused += OnWindowFocused;
     }
 
@@ -328,6 +330,33 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         LoadInterfaceFromSource(interfaceText);
         _netManager.ClientSendMessage(new MsgAckLoadInterface());
+    }
+
+    // client.color: the colour faded from, the colour faded to, when the fade started and how long it takes.
+    private ColorMatrix _clientColorFrom = ColorMatrix.Identity;
+    private ColorMatrix _clientColorTo = ColorMatrix.Identity;
+    private TimeSpan _clientColorStart;
+    private float _clientColorFadeSeconds;
+
+    public ColorMatrix ClientColor {
+        get {
+            if (_clientColorFadeSeconds <= 0f)
+                return _clientColorTo;
+
+            var progress = (float)((IoCManager.Resolve<IGameTiming>().RealTime - _clientColorStart).TotalSeconds / _clientColorFadeSeconds);
+            if (progress >= 1f)
+                return _clientColorTo;
+
+            ColorMatrix.Interpolate(in _clientColorFrom, in _clientColorTo, Math.Max(progress, 0f), out var current);
+            return current;
+        }
+    }
+
+    private void RxClientColor(MsgClientColor msg) {
+        _clientColorFrom = ClientColor;
+        _clientColorTo = msg.Color;
+        _clientColorStart = IoCManager.Resolve<IGameTiming>().RealTime;
+        _clientColorFadeSeconds = msg.FadeSeconds;
     }
 
     private void RxUpdateClientInfo(MsgUpdateClientInfo msg) {
@@ -1056,6 +1085,8 @@ public interface IDreamInterfaceManager {
     public ControlInfo? DefaultInfo { get; }
     public ControlMap? DefaultMap { get; }
     public ViewRange View { get; }
+    /// <summary>client.color now (mid-fade while animated), applied over plane masters without NO_CLIENT_COLOR.</summary>
+    public ColorMatrix ClientColor { get; }
     public bool ShowPopupMenus { get; }
     public int IconSize { get; }
     public CursorHolder Cursors { get; }

@@ -15,6 +15,11 @@ public sealed class DreamObjectClient : DreamObject {
     public readonly ClientVerbsList ClientVerbs;
     public ViewRange View { get; private set; }
     public bool ShowPopupMenus { get; private set; } = true;
+
+    /// <summary>client.color as a matrix (identity when unset): BYOND colours the client's whole view with it,
+    /// except plane masters with NO_CLIENT_COLOR.</summary>
+    public ColorMatrix ClientColor { get; private set; } = ColorMatrix.Identity;
+    private DreamValue _colorValue = DreamValue.Null;
     public IconResource? CursorIcon;
 
     public DreamObjectClient(DreamObjectDefinition objectDefinition, DreamConnection connection, ServerScreenOverlaySystem? screenOverlaySystem, ServerClientImagesSystem? clientImagesSystem) : base(objectDefinition) {
@@ -113,13 +118,52 @@ public sealed class DreamObjectClient : DreamObject {
             case "mouse_pointer_icon":
                 value = CursorIcon is null ? DreamValue.Null : new(CursorIcon);
                 return true;
+            case "color":
+                value = _colorValue;
+                if (value.TryGetValueAsDreamList(out var colorList))
+                    colorList.IncRef();
+                return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
     }
 
+    /// <summary>Sets client.color (a colour string, a colour matrix list, or null) and fades the view to it.</summary>
+    public void SetClientColor(DreamValue value, float fadeSeconds) {
+        ColorMatrix matrix = ColorMatrix.Identity;
+        if (value.TryGetValueAsDreamList(out var list)) {
+            if (!DreamProcNativeHelpers.TryParseColorMatrix(list, out matrix))
+                matrix = ColorMatrix.Identity;
+        } else if (value.TryGetValueAsString(out var colorString) && ColorHelpers.TryParseColor(colorString, out var color)) {
+            matrix = new ColorMatrix(color);
+        }
+
+        SetClientColorMatrix(matrix, value, fadeSeconds);
+    }
+
+    /// <summary>Sets client.color from a matrix (animate()); the var reads back as that matrix's list of 20.</summary>
+    public void SetClientColorMatrix(ColorMatrix matrix, DreamValue? value, float fadeSeconds) {
+        if (value is null) {
+            var list = ObjectTree.CreateList();
+            foreach (var number in matrix.GetValues())
+                list.Add(new DreamValue(number));
+            value = new DreamValue(list);
+        } else if (value.Value.TryGetValueAsDreamList(out var given)) {
+            given.IncRef();
+        }
+
+        if (_colorValue.TryGetValueAsDreamList(out var old))
+            old.DecRef();
+        _colorValue = value.Value;
+        ClientColor = matrix;
+        Connection.SendClientColor(matrix, fadeSeconds);
+    }
+
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
+            case "color":
+                SetClientColor(value, 0f);
+                break;
             case "mob": {
                 value.TryGetValueAsDreamObject<DreamObjectMob>(out var newMob);
 

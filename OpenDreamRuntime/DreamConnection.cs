@@ -193,6 +193,11 @@ public sealed partial class DreamConnection {
         Session?.Channel.SendMessage(msg);
     }
 
+    /// <summary>client.color for this client's view, faded to over fadeSeconds (0: at once).</summary>
+    public void SendClientColor(ColorMatrix color, float fadeSeconds) {
+        Session?.Channel.SendMessage(new MsgClientColor { Color = color, FadeSeconds = fadeSeconds });
+    }
+
     public void SetOutputStatPanel(string name) {
         if (!_statPanels.ContainsKey(name))
             _statPanels.Add(name, new());
