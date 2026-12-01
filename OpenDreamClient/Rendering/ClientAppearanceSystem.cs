@@ -26,9 +26,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
         private DMIParser.ParsedDMIFrame[] Frames => Icon.Description.GetStateOrDefault(IconState)?.GetFrames(AtomDirection.South) ?? [];
 
+        private readonly long _startTick;
+        private Dictionary<DMIResource, Flick>? _forOtherIcons;
+
         public Flick(DMIResource icon, string? iconState, long startTick) {
             Icon = icon;
             IconState = iconState;
+            _startTick = startTick;
 
             var frames = Frames;
             if (frames.Length > 0)
@@ -48,6 +52,23 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             }
 
             return _animationFrame;
+        }
+
+        /// <summary>
+        /// This flick for an overlay that has no icon_state of its own: the same state from that overlay's icon,
+        /// started at the same moment (as in BYOND, where such an overlay follows its parent's flick).
+        /// </summary>
+        public Flick ForIcon(DMIResource icon) {
+            if (icon == Icon)
+                return this;
+
+            _forOtherIcons ??= new();
+            if (!_forOtherIcons.TryGetValue(icon, out var flick)) {
+                flick = new Flick(icon, IconState, _startTick);
+                _forOtherIcons[icon] = flick;
+            }
+
+            return flick;
         }
     }
 

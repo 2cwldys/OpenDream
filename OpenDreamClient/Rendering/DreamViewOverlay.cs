@@ -199,6 +199,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // Set while an override client image is drawn in place of its atom (see ProcessIconComponents).
     private bool _drawingOverrideImage;
 
+    /// <summary>The parent's flick for an overlay/underlay that has no icon_state of its own; none otherwise.</summary>
+    private static ClientAppearanceSystem.Flick? InheritedFlick(ClientAppearanceSystem.Flick? parentFlick, DreamIcon child) {
+        if (parentFlick == null || child.Appearance?.IconState != null || child.DMI == null)
+            return null;
+
+        return parentFlick.ForIcon(child.DMI);
+    }
+
     private void ProcessIconComponents(
         DreamIcon icon,
         Vector2 position,
@@ -404,11 +412,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var keepApart = underlay.Appearance.Plane != icon.Appearance.Plane ||
                             (underlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0;
 
+            var underlayFlick = InheritedFlick(flick, underlay);
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: underlayFlick);
             } else {
                 current.KeepTogetherGroup ??= new();
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, flick: underlayFlick);
             }
         }
 
@@ -426,11 +435,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var keepApart = overlay.Appearance.Plane != icon.Appearance.Plane ||
                             (overlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0;
 
+            var overlayFlick = InheritedFlick(flick, overlay);
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
+                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: overlayFlick);
             } else {
                 current.KeepTogetherGroup ??= new();
-                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether);
+                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, flick: overlayFlick);
             }
         }
 
