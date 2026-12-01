@@ -94,6 +94,13 @@ public sealed class DreamObjectSavefile : DreamObject {
 
         Resource = DreamResourceManager.LoadResource(filename);
 
+        // A BYOND savefile (anything that is not OpenDream's JSON): OpenDream cannot read its format and must not
+        // write over it, since a BYOND server may share this folder. OpenDream keeps its own savefile beside it.
+        if (!SavefileDirectories.ContainsKey(filename) && Resource.ReadAsString() is { Length: > 0 } existing && !existing.TrimStart().StartsWith('{')) {
+            filename += ".opendream";
+            Resource = DreamResourceManager.LoadResource(filename);
+        }
+
         if (!SavefileDirectories.TryGetValue(filename, out var directory)) {
             //if the savefile hasn't already been loaded, load it or create it
             var data = Resource.ReadAsString();
