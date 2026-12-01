@@ -161,7 +161,9 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 return true;
 
             case "realtime":
-                value = new DreamValue((DateTime.Now - new DateTime(2000, 1, 1)).Milliseconds / 100);
+                // Tenths of a second since 2000-01-01 00:00 GMT (BYOND's epoch), as BYOND has it. .Milliseconds is
+                // only the 0-999 part of the span, so this read 0 to 9 and every realtime-based timer was wrong.
+                value = new DreamValue((float)((DateTime.UtcNow - new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds / 100));
                 return true;
 
             case "tick_usage":
