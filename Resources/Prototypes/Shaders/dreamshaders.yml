@@ -94,7 +94,7 @@
 - type: shader
   id: bloom
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/bloom.swsl"
   params:
     threshold: 0
     size: 1    
@@ -155,7 +155,7 @@
 - type: shader
   id: rays
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/rays.swsl"
   params:
     x: 0
     y: 0   
@@ -170,7 +170,7 @@
 - type: shader
   id: ripple
   kind: source
-  path: "/Shaders/empty.swsl"
+  path: "/Shaders/ripple.swsl"
   params:
     x: 0
     y: 0   

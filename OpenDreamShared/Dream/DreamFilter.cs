@@ -81,6 +81,17 @@ public partial record DreamFilter {
             case DreamFilterOutline outline:
                 requiredSpace += new Vector2(outline.Size) * 2;
                 break;
+            case DreamFilterRays rays:
+                // Rays reach size pixels out from their centre, which may sit off the icon's centre.
+                requiredSpace = Vector2.Max(requiredSpace, (new Vector2(rays.Size) + Vector2.Abs(new(rays.X, rays.Y))) * 2);
+                break;
+            case DreamFilterBloom bloom:
+                requiredSpace += new Vector2(Math.Max(bloom.Size, 0f) + Math.Max(bloom.Offset, 0f)) * 2;
+                break;
+            case DreamFilterRipple ripple:
+                if (((int)ripple.Flags & 2) == 0) // not WAVE_BOUNDED: the waves may push the picture past the icon's edge
+                    requiredSpace += new Vector2(Math.Abs(ripple.Size)) * 2;
+                break;
         }
 
         return (Vector2i)requiredSpace;

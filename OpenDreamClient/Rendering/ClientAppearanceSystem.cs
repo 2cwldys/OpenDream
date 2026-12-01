@@ -253,6 +253,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 case DreamFilterAngularBlur angularBlur:
                     break;
                 case DreamFilterBloom bloom:
+                    instance.SetParameter("threshold", bloom.Threshold);
+                    instance.SetParameter("size", bloom.Size);
+                    instance.SetParameter("offset", bloom.Offset);
+                    instance.SetParameter("alpha", bloom.Alpha);
                     break;
                 case DreamFilterBlur blur:
                     instance.SetParameter("size", blur.Size);
@@ -288,8 +292,24 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 case DreamFilterRadialBlur radialBlur:
                     break;
                 case DreamFilterRays rays:
+                    instance.SetParameter("x", rays.X);
+                    instance.SetParameter("y", rays.Y);
+                    instance.SetParameter("size", rays.Size);
+                    instance.SetParameter("color", rays.Color);
+                    instance.SetParameter("offset", rays.Offset);
+                    instance.SetParameter("density", rays.Density);
+                    instance.SetParameter("threshold", rays.Threshold);
+                    instance.SetParameter("factor", rays.Factor);
+                    instance.SetParameter("flags", (int)rays.Flags);
                     break;
                 case DreamFilterRipple ripple:
+                    instance.SetParameter("x", ripple.X);
+                    instance.SetParameter("y", ripple.Y);
+                    instance.SetParameter("size", ripple.Size);
+                    instance.SetParameter("repeat", ripple.Repeat);
+                    instance.SetParameter("radius", ripple.Radius);
+                    instance.SetParameter("falloff", ripple.Falloff);
+                    instance.SetParameter("flags", (int)ripple.Flags);
                     break;
                 case DreamFilterWave wave:
                     break;

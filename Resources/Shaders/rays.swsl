@@ -1,0 +1,59 @@
+// BYOND's rays filter: rays of light from a centre point (x, y from the icon's centre). density sets how many,
+// size their length in pixels, threshold the strength below which a ray is not drawn, factor how much a ray's
+// length follows its strength, offset turns the pattern (animating it makes the rays shimmer), color their
+// colour. flags: FILTER_OVERLAY (1) draws them over the icon, FILTER_UNDERLAY (2) under it; both by default.
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float x;
+uniform highp float y;
+uniform highp float size;
+uniform highp vec4 color;
+uniform highp float offset;
+uniform highp float density;
+uniform highp float threshold;
+uniform highp float factor;
+uniform highp int flags;
+
+highp float hash(highp float n) {
+    return fract(sin(n) * 43758.5453123);
+}
+
+// Smooth value noise around the circle, so neighbouring rays differ but each ray is continuous.
+highp float rayNoise(highp float t) {
+    highp float i = floor(t);
+    highp float f = fract(t);
+    highp float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash(i), hash(i + 1.0), u);
+}
+
+void fragment() {
+    highp vec4 icon = zTexture(UV);
+    highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 pixel = UV * texSize;
+    highp vec2 centre = texSize * 0.5 + vec2(x, -y);
+    highp vec2 v = pixel - centre;
+    highp float dist = length(v);
+    highp float angle = atan(v.y, v.x) / 6.2831853 + 0.5;
+
+    highp float strength = rayNoise(angle * max(density, 1.0) + offset * 0.5);
+    highp float visible = smoothstep(threshold, 1.0, strength);
+    highp float rayLength = max(size, 1.0) * mix(1.0, strength, clamp(factor, 0.0, 1.0));
+    highp float falloff = clamp(1.0 - dist / rayLength, 0.0, 1.0);
+    highp float a = visible * falloff * color.a;
+    highp vec4 ray = vec4(color.rgb, a);
+
+    bool overlay = (flags & 1) == 1;
+    bool underlay = (flags & 2) == 2;
+    highp vec4 result = icon;
+    if (underlay) {
+        // rays behind the icon
+        result = vec4(mix(ray.rgb, icon.rgb, icon.a), icon.a + ray.a * (1.0 - icon.a));
+    }
+    if (overlay) {
+        // rays over the icon, only where the icon is
+        highp float over = ray.a * (underlay ? icon.a : 1.0);
+        result = vec4(mix(result.rgb, ray.rgb, over), result.a + over * (1.0 - result.a));
+    }
+    COLOR = result;
+}

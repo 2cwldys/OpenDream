@@ -1,0 +1,36 @@
+// BYOND's ripple filter: circular waves from a centre (x, y from the icon's centre) out to radius pixels, size
+// their height in pixels, repeat how many waves fit inside the radius, falloff how quickly they weaken towards
+// the edge. flags WAVE_BOUNDED (2) keeps the displaced picture inside the icon.
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float x;
+uniform highp float y;
+uniform highp float size;
+uniform highp float repeat;
+uniform highp float radius;
+uniform highp float falloff;
+uniform highp int flags;
+
+void fragment() {
+    highp vec2 texSize = 1.0 / TEXTURE_PIXEL_SIZE;
+    highp vec2 pixel = UV * texSize;
+    highp vec2 centre = texSize * 0.5 + vec2(x, -y);
+    highp vec2 v = pixel - centre;
+    highp float dist = length(v);
+
+    highp vec2 sampleUV = UV;
+    if (radius > 0.0 && dist < radius && dist > 0.0001) {
+        highp float t = dist / radius;
+        highp float wave = sin(6.2831853 * max(repeat, 0.0001) * (1.0 - t));
+        highp float weaken = pow(1.0 - t, max(falloff, 0.0));
+        highp vec2 displaced = pixel - normalize(v) * wave * size * weaken;
+        sampleUV = displaced / texSize;
+    }
+
+    bool bounded = (flags & 2) == 2;
+    if (bounded && (sampleUV.x < 0.0 || sampleUV.y < 0.0 || sampleUV.x > 1.0 || sampleUV.y > 1.0))
+        sampleUV = clamp(sampleUV, vec2(0.0), vec2(1.0));
+
+    COLOR = zTexture(sampleUV);
+}

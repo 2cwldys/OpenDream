@@ -1,0 +1,37 @@
+// BYOND's bloom filter: a glow around the parts of the icon brighter than threshold (a colour), spread size
+// pixels, grown outwards by offset, at alpha (0-255) strength, added over the icon.
+blend_mode none;
+light_mode unshaded;
+
+uniform highp vec4 threshold;
+uniform highp float size;
+uniform highp float offset;
+uniform highp float alpha;
+
+void fragment() {
+    highp vec4 icon = zTexture(UV);
+    highp vec2 ps = TEXTURE_PIXEL_SIZE;
+    highp float radius = max(size, 0.0) + max(offset, 0.0);
+    highp vec3 glow = vec3(0.0);
+    highp float glowAlpha = 0.0;
+    highp float total = 0.0;
+
+    // A fixed 9x9 sample grid scaled to the radius: enough for the small sizes games use.
+    for (int i = -4; i <= 4; i++) {
+        for (int j = -4; j <= 4; j++) {
+            highp vec2 o = vec2(float(i), float(j)) / 4.0 * radius;
+            highp float w = max(0.0, 1.0 - length(o) / max(radius, 0.0001));
+            highp vec4 s = zTexture(UV + o * ps);
+            highp vec3 bright = max(s.rgb - threshold.rgb, vec3(0.0)) * s.a;
+            glow += bright * w;
+            glowAlpha += max(max(bright.r, bright.g), bright.b) * w;
+            total += w;
+        }
+    }
+
+    glow /= max(total, 0.0001);
+    glowAlpha = clamp(glowAlpha / max(total, 0.0001) * 2.0, 0.0, 1.0);
+    highp float strength = clamp(alpha / 255.0, 0.0, 1.0);
+    highp vec3 rgb = icon.rgb + glow * strength * 2.0;
+    COLOR = vec4(min(rgb, vec3(1.0)), max(icon.a, glowAlpha * strength));
+}
