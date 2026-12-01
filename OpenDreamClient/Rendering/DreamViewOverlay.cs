@@ -196,6 +196,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     //handles underlays, overlays, appearance flags, images. Adds them to the result list, so they can be sorted and drawn with DrawIcon()
+    // Set while an override client image is drawn in place of its atom (see ProcessIconComponents).
+    private bool _drawingOverrideImage;
+
     private void ProcessIconComponents(
         DreamIcon icon,
         Vector2 position,
@@ -214,6 +217,26 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
         if ((isVisChild || (parentIcon?.IsVisContent ?? false)) && (icon.Appearance.VisFlags & VisFlags.Hide) != 0)
             return;
+
+        // An override client image replaces the atom's whole appearance, its underlays, overlays and vis_contents
+        // included, as in BYOND: draw the image (with its own overlays) in place of the atom. Swapping only the main
+        // icon left a hidden mob's clothes, hair and held items on screen (games hide mobs this way).
+        if (parentIcon == null && !_drawingOverrideImage && _imagesSystem.TryGetClientImages(uid, turfCoords, out List<NetEntity>? overrideCandidates)) {
+            foreach (NetEntity candidate in overrideCandidates) {
+                EntityUid imageEntity = _entityManager.GetEntity(candidate);
+                if (!_spriteQuery.TryGetComponent(imageEntity, out var imageSprite) || imageSprite.Icon.Appearance is not { Override: true })
+                    continue;
+
+                _drawingOverrideImage = true;
+                try {
+                    ProcessIconComponents(imageSprite.Icon, position, uid, isScreen, isVisChild, ref tieBreaker, result, seeVis, null, keepTogether, turfCoords, flick);
+                } finally {
+                    _drawingOverrideImage = false;
+                }
+
+                return;
+            }
+        }
 
         result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
         RendererMetaData current = RentRendererMetaData();
@@ -412,8 +435,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if(sprite.Icon.Appearance == null)
                     continue;
                 if(sprite.Icon.Appearance.Override) {
-                    current.MainIcon = sprite.Icon;
-                    current.Position += (sprite.Icon.Appearance.TotalPixelOffset / (float)IconSize);
+                    // Drawn in place of the whole atom at the top of this method; only additive images remain here.
+                    continue;
                 } else
                     ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
             }
@@ -762,8 +785,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 Vector2i dmiIconSize = sprite.Icon.DMI?.IconSize ?? new(IconSize, IconSize);
                 Vector2 position = sprite.ScreenLocation.GetViewPosition(worldAABB.BottomLeft, _interfaceManager.View, IconSize, dmiIconSize);
                 Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
-                for (int x = 0; x < sprite.ScreenLocation.RepeatX; x++) {
-                    for (int y = 0; y < sprite.ScreenLocation.RepeatY; y++) {
+
+                // "A to B": BYOND resolves both ends with their anchors ("WEST,SOUTH to EAST,NORTH" spans the whole
+                // view) and tiles the icon between them. Counting from the raw offsets gave one tile for any
+                // anchored range.
+                int repeatX = 1, repeatY = 1;
+                if (sprite.ScreenLocation.Range is { } range && iconSize.X > 0 && iconSize.Y > 0) {
+                    Vector2 end = range.GetViewPosition(worldAABB.BottomLeft, _interfaceManager.View, IconSize, dmiIconSize);
+                    repeatX = Math.Max(1, (int)MathF.Floor((end.X - position.X) / iconSize.X + 0.001f) + 1);
+                    repeatY = Math.Max(1, (int)MathF.Floor((end.Y - position.Y) / iconSize.Y + 0.001f) + 1);
+                }
+
+                for (int x = 0; x < repeatX; x++) {
+                    for (int y = 0; y < repeatY; y++) {
                         tValue = 0;
                         ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis);
                     }
@@ -867,11 +901,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
         transform.M21 /= scaleFactors.Y;
         transform.M22 /= scaleFactors.Y;
 
+        // BYOND's transform is x' = a*x + b*y + c: the translation (c, f) is not scaled. Taken out here and added
+        // after the scale; left inside, a scaled-and-moved icon moved by translation times scale.
+        var translation = new Vector2(transform.M31, transform.M32);
+        transform.M31 = 0;
+        transform.M32 = 0;
+
         return
             Matrix3x2.CreateTranslation(-frameSize/2)  //translate to origin
-            * transform                                       //rotate and translate
+            * transform                                       //rotate
             * Matrix3x2.CreateTranslation(frameSize/2)       //translate back to original position
             * Matrix3x2.CreateScale(scaleFactors)               //scale
+            * Matrix3x2.CreateTranslation(translation)          //the transform's own translation, unscaled
             * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition-((scaleFactors-Vector2.One)*frameSize/2)); //flip and apply scale-corrected translation
     }
 }
