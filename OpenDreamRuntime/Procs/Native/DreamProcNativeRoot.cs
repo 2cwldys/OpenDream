@@ -1244,8 +1244,9 @@ internal static class DreamProcNativeRoot {
         if (value.TryGetValueAsFloat(out float floatValue)) {
             // For parity with Byond where it gets around the JSON standard not supporting
             // the floating point specials INFINITY and NAN by writing it as an object
+            // Written as BYOND writes it (six significant digits, "1e-05"), not .NET's shortest round trip.
             if (float.IsFinite(floatValue))
-                writer.WriteNumberValue(floatValue);
+                writer.WriteRawValue(DreamValue.FormatFloat(floatValue), skipInputValidation: true);
             else {
                 writer.WriteStartObject();
                 writer.WriteString("__number__", floatValue.ToString());

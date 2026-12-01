@@ -1726,25 +1726,12 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into movable contents list: {key}");
-        if (index < 1 || index > transform.ChildCount)
+        if (index < 1 || index > owner.ContentsOrder.Count)
             throw new DMException($"Out of bounds index on movable contents list: {index}");
 
-        using var childEnumerator = transform.ChildEnumerator;
-        while (index >= 1) {
-            childEnumerator.MoveNext(out EntityUid child);
-
-            if (index == 1) {
-                if (AtomManager.TryGetMovableFromEntity(child, out var childObject)) {
-                    childObject.IncRef();
-                    return new DreamValue(childObject);
-                } else
-                    throw new DMException($"Invalid child in movable contents list: {child}");
-            }
-
-            index--;
-        }
-
-        throw new DMException($"Out of bounds index on movable contents list after iterating: {key}");
+        var childObject = owner.ContentsOrder[index - 1];
+        childObject.IncRef();
+        return new DreamValue(childObject);
     }
 
     public override List<DreamValue> GetKeys() {
@@ -1752,30 +1739,19 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     }
 
     public override IEnumerable<DreamValue> Enumerate() {
-        using var childEnumerator = transform.ChildEnumerator;
-
-        while (childEnumerator.MoveNext(out EntityUid child)) {
-            if (!AtomManager.TryGetMovableFromEntity(child, out var childObject))
-                continue;
-
+        // A snapshot: DM code moves things in and out of a container while it walks the contents.
+        foreach (var childObject in owner.ContentsOrder.ToArray())
             yield return new DreamValue(childObject);
-        }
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        if (end == 0 || end > transform.ChildCount) end = transform.ChildCount;
+        var order = owner.ContentsOrder;
+        if (end == 0 || end > order.Count) end = order.Count;
+        if (start < 1) start = 1;
 
-        using var childEnumerator = transform.ChildEnumerator;
-
-        int i = 0;
-        while (childEnumerator.MoveNext(out EntityUid child)) {
-            if (!AtomManager.TryGetMovableFromEntity(child, out var childObject))
-                continue;
-            i++;
-            if (i >= start && new DreamValue(childObject).Equals(value))
+        for (int i = start; i <= end; i++) {
+            if (new DreamValue(order[i - 1]).Equals(value))
                 return i;
-            if (i > end)
-                return 0;
         }
 
         return 0;
@@ -1809,11 +1785,19 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     }
 
     public override void Cut(int start = 1, int end = 0) {
-        // TODO
+        var order = owner.ContentsOrder;
+        int count = order.Count + 1;
+        if (end == 0 || end > count) end = count;
+        if (start < 1) start = 1;
+        if (start >= end) return;
+
+        // SetLoc(null) takes each one out of the list, so take the slice first.
+        foreach (var movable in order.GetRange(start - 1, end - start).ToArray())
+            movable.SetLoc(null);
     }
 
     public override int GetLength() {
-        return transform.ChildCount;
+        return owner.ContentsOrder.Count;
     }
 }
 

@@ -2337,7 +2337,14 @@ namespace OpenDreamRuntime.Procs {
             if (container is DreamObjectWorld && value.Type != DreamValue.DreamValueType.String) {
                 // "locate(value) in world" only works on type paths. Other values return null.
                 if (value.TryGetValueAsType(out var searchingType)) {
-                    var result = state.Proc.AtomManager.EnumerateAtoms(searchingType).FirstOrDefault();
+                    DreamObject? result = state.Proc.AtomManager.EnumerateAtoms(searchingType).FirstOrDefault();
+
+                    // BYOND creates an area that has no instance yet when it is located by type (and runs its New()),
+                    // so locate(/area/x) never returns null for an area type.
+                    if (result == null && searchingType.ObjectDefinition.IsSubtypeOf(state.Proc.ObjectTree.Area)) {
+                        result = state.Proc.ObjectTree.CreateObject(searchingType);
+                        result.InitSpawn(new());
+                    }
 
                     state.Push(new(result));
                 } else {

@@ -19,6 +19,13 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     private readonly TransformComponent _transformComponent;
     private readonly MovableContentsList _contents;
+
+    /// <summary>
+    /// The movables inside this one, in the order they entered, which is the order BYOND's contents list keeps.
+    /// The transform's children are a hash set: after removals it reuses freed slots last-first, so reading contents
+    /// from it reversed or shuffled the order (a refilled crate came back reversed).
+    /// </summary>
+    internal readonly List<DreamObjectMovable> ContentsOrder = new();
     private string? _screenLoc;
 
     private string? ScreenLoc {
@@ -83,14 +90,15 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
+            // BYOND reports 0,0,0 for anything not standing directly on a turf (inside another object, or nowhere).
             case "x":
-                value = new(X);
+                value = new(Loc is DreamObjectTurf ? X : 0);
                 return true;
             case "y":
-                value = new(Y);
+                value = new(Loc is DreamObjectTurf ? Y : 0);
                 return true;
             case "z":
-                value = new(Z);
+                value = new(Loc is DreamObjectTurf ? Z : 0);
                 return true;
             case "loc":
                 Loc?.IncRef();
@@ -179,6 +187,10 @@ public class DreamObjectMovable : DreamObjectAtom {
         loc?.IncRef();
         Loc?.DecRef();
         Loc = loc;
+        if (oldLoc is DreamObjectMovable oldMovable)
+            oldMovable.ContentsOrder.Remove(this);
+        if (loc is DreamObjectMovable newMovable)
+            newMovable.ContentsOrder.Add(this);
         if (TransformSystem == null)
             return;
 

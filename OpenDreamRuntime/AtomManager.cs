@@ -73,20 +73,22 @@ public sealed partial class AtomManager {
     public IEnumerable<DreamObjectAtom> EnumerateAtoms(TreeEntry? filterType = null) {
         // Order of world.contents:
         //  Mobs + Other Movables + Areas + Turfs
+        // As in BYOND, a movable whose own loc is null is not in the world (one inside a container is, wherever the
+        // container is).
 
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
         if (filterType?.IsSubtypeOf(_objectTree.Mob) != false) {
             foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
-                if (filterType == null || mob.IsSubtypeOf(filterType))
+                if ((filterType == null || mob.IsSubtypeOf(filterType)) && ((DreamObjectMob)mob).Loc != null)
                     yield return (DreamObjectMob)mob;
             }
         }
 
         if (filterType?.IsSubtypeOf(_objectTree.Movable) != false) {
             foreach (var movable in _refManager.EnumerateType(RefType.DreamObjectMovable)) {
-                if (filterType == null || movable.IsSubtypeOf(filterType))
+                if ((filterType == null || movable.IsSubtypeOf(filterType)) && ((DreamObjectMovable)movable).Loc != null)
                     yield return (DreamObjectMovable)movable;
             }
         }

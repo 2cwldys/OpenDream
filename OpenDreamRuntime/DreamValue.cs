@@ -440,6 +440,21 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
+    /// <summary>
+    /// A finite number as BYOND prints it: six significant digits, whole numbers up to 2^24 in full, and a
+    /// lower-case exponent ("1e-05", as C's %g writes it; .NET writes "1E-05").
+    /// </summary>
+    public static string FormatFloat(float floatValue) {
+        string text;
+        // ReSharper disable once CompareOfFloatsByEqualityOperator
+        if (floatValue <= 16777216f && floatValue >= 1000000 && ((int)floatValue == floatValue))
+            text = floatValue.ToString("g8", System.Globalization.CultureInfo.InvariantCulture);
+        else
+            text = floatValue.ToString("g6", System.Globalization.CultureInfo.InvariantCulture);
+
+        return text.Replace('E', 'e');
+    }
+
     public string Stringify(ProcState? state = null) {
         switch (Type) {
             case DreamValueType.String:
@@ -452,18 +467,9 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
                     return str;
                 }
 
-                if (floatValue > 16777216f) {
-                    return floatValue.ToString("g6");
-                }
-
-                // ReSharper disable once CompareOfFloatsByEqualityOperator
-                if (floatValue >= 1000000 && ((int)floatValue == floatValue)) {
-                    return floatValue.ToString("g8");
-                }
-
                 if (float.IsNaN(floatValue)) return "nan";
 
-                return floatValue.ToString("g6");
+                return FormatFloat(floatValue);
 
             case DreamValueType.DreamResource:
                 var rsc = MustGetValueAsDreamResource();
