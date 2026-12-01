@@ -2514,6 +2514,12 @@ namespace OpenDreamRuntime.Procs {
                     state.AssignReference(leftRef, right);
                     return ProcStatus.Continue;
                 }
+
+                if (indexing.IsNull) {
+                    // "null[A] << B" does nothing in BYOND, like "null[A] >> B" (see Input).
+                    state.PopReference(leftRef);
+                    return ProcStatus.Continue;
+                }
             }
 
             using var value = state.GetReferenceValue(leftRef);
@@ -2540,6 +2546,12 @@ namespace OpenDreamRuntime.Procs {
                     // Savefiles get some special treatment.
                     // "savefile[A] >> B" is the same as "B = savefile[A]"
                     state.AssignReference(rightRef, state.GetReferenceValue(leftRef));
+                    return ProcStatus.Continue;
+                } else if (indexing.IsNull) {
+                    // "null[A] >> B" does nothing in BYOND (B keeps its value). Games rely on it: code written for a
+                    // savefile that may not exist (SQL-backed preferences pass a null one) runs the same reads.
+                    state.PopReference(leftRef);
+                    state.PopReference(rightRef);
                     return ProcStatus.Continue;
                 } else {
                     // Pop the reference's stack values
