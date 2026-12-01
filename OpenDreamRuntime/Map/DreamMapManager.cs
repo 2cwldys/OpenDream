@@ -158,6 +158,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     }
 
     private void SetTurf(Vector2i pos, int z, DreamObjectDefinition type, DreamProcArguments creationArguments) {
+        PrepareTurf(pos, z, type).InitSpawn(creationArguments);
+    }
+
+    /// <summary>
+    /// Gives the turf at a position its new type and appearance without running its New(); the caller runs that.
+    /// </summary>
+    private DreamObjectTurf PrepareTurf(Vector2i pos, int z, DreamObjectDefinition type) {
         if (IsInvalidCoordinate(pos, z))
             throw new ArgumentException("Invalid coordinates");
 
@@ -173,12 +180,15 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         }
 
         SetTurfAppearance(cell.Turf, appearance);
-
-        cell.Turf.InitSpawn(creationArguments);
+        return cell.Turf;
     }
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments) {
         SetTurf((turf.X, turf.Y), turf.Z, type, creationArguments);
+    }
+
+    public void ReplaceTurfType(DreamObjectTurf turf, DreamObjectDefinition type) {
+        PrepareTurf((turf.X, turf.Y), turf.Z, type);
     }
 
     /// <summary>
@@ -334,7 +344,9 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                             var deleteCell = oldCells[x - 1, y - 1];
                             deleteCell.Turf.RemoveFromMap();
                             _mapSystem.SetTile(existingLevel.Grid, new Vector2i(x, y), Tile.Empty);
-                            foreach (var movableToDelete in deleteCell.Movables) {
+                            foreach (var movableToDelete in deleteCell.Movables.ToArray()) {
+                                if (movableToDelete.Loc != deleteCell.Turf)
+                                    continue; // only covers this turf with its bounding box; it stands elsewhere
                                 movableToDelete.DecRef();
                                 movableToDelete.Delete();
                             }
@@ -542,6 +554,12 @@ public interface IDreamMapManager {
     public void UpdateTiles();
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
+
+    /// <summary>
+    /// Changes a turf's type and appearance only; the caller runs its New() (DM's new /turf/x(loc) does it on its own
+    /// thread, so an error in New() reaches the caller's try/catch as in BYOND).
+    /// </summary>
+    public void ReplaceTurfType(DreamObjectTurf turf, DreamObjectDefinition type);
     public void ResetTurf(DreamObjectTurf turf);
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);

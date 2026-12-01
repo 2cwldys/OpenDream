@@ -281,7 +281,9 @@ namespace OpenDreamRuntime.Procs {
                 if (!loc.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
                     ThrowInvalidTurfLoc(loc);
 
-                state.Proc.DreamMapManager.SetTurf(turf, objectDef, newArguments);
+                // New() runs on this thread, as for any other object: an error in it reaches this proc's try/catch,
+                // as in BYOND, and new() returns the turf.
+                state.Proc.DreamMapManager.ReplaceTurfType(turf, objectDef);
                 if (overrides is not null) {
                     foreach (var varOverride in overrides) {
                         using var overrideValue = state.Proc.ObjectTree.GetDreamValueFromJsonElement(varOverride.Value);
@@ -290,8 +292,9 @@ namespace OpenDreamRuntime.Procs {
                     }
                 }
 
-                state.Push(loc);
-                return ProcStatus.Continue;
+                var turfInit = turf.InitProc(state.Thread, state.Usr, newArguments);
+                state.Thread.PushProcState(turfInit);
+                return ProcStatus.Called;
             }
 
             var newObject = state.Proc.ObjectTree.CreateObject(objectType);
