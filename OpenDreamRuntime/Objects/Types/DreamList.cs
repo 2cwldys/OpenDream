@@ -1086,6 +1086,32 @@ public sealed class DreamVisContentsList : DreamList {
     private readonly List<DreamObjectAtom> _visContents = new();
     private readonly DreamObject _owner; // atom or image
 
+    /// <summary>
+    /// How many vis_contents lists each entity is in. It is sent to every client while in at least one, and stops
+    /// being forced once it leaves the last (the override used to be added on every add and never removed, so the
+    /// set the network code walks every tick only ever grew).
+    /// </summary>
+    private static readonly Dictionary<EntityUid, int> OverrideCounts = new();
+
+    private void HoldOverride(EntityUid entity) {
+        OverrideCounts.TryGetValue(entity, out var count);
+        OverrideCounts[entity] = count + 1;
+        if (count == 0)
+            _pvsOverrideSystem?.AddGlobalOverride(entity);
+    }
+
+    private void ReleaseOverride(EntityUid entity) {
+        if (!OverrideCounts.TryGetValue(entity, out var count))
+            return;
+        if (count > 1) {
+            OverrideCounts[entity] = count - 1;
+            return;
+        }
+
+        OverrideCounts.Remove(entity);
+        _pvsOverrideSystem?.RemoveGlobalOverride(entity);
+    }
+
     public DreamVisContentsList(DreamObjectDefinition listDef, PvsOverrideSystem? pvsOverrideSystem, DreamObject atom) : base(listDef, 0) {
         IoCManager.InjectDependencies(this);
 
@@ -1105,6 +1131,11 @@ public sealed class DreamVisContentsList : DreamList {
     public override void Cut(int start = 1, int end = 0) {
         int count = _visContents.Count + 1;
         if (end == 0 || end > count) end = count;
+
+        foreach (var removed in _visContents.GetRange(start - 1, end - start)) {
+            if (removed is DreamObjectMovable movable)
+                ReleaseOverride(movable.Entity);
+        }
 
         _visContents.RemoveRange(start - 1, end - start);
         AtomManager.UpdateAppearance(_owner, appearance => {
@@ -1147,7 +1178,7 @@ public sealed class DreamVisContentsList : DreamList {
 
         // TODO: Only override the entity's visibility if its parent atom is visible
         if (entity != EntityUid.Invalid)
-            _pvsOverrideSystem?.AddGlobalOverride(entity);
+            HoldOverride(entity);
 
         AtomManager.UpdateAppearance(_owner, appearance => {
             // Add even an invalid UID to keep this and _visContents in sync
@@ -1159,7 +1190,10 @@ public sealed class DreamVisContentsList : DreamList {
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
-        _visContents.Remove(movable);
+        if (!_visContents.Remove(movable))
+            return;
+
+        ReleaseOverride(movable.Entity);
         AtomManager.UpdateAppearance(_owner, appearance => {
             appearance.VisContents.Remove(EntityManager.GetNetEntity(movable.Entity));
         });
