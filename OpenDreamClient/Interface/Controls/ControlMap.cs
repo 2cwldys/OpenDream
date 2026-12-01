@@ -29,6 +29,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         // Don't attempt to render any non-main viewports
         Viewport.Visible = MapDescriptor.IsDefault.Value;
 
+        Viewport.Letterbox = MapDescriptor.Letterbox.Value;
+
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
             "blur" => ScalingViewportStretchMode.Bilinear,
             "distort" => ScalingViewportStretchMode.Nearest,

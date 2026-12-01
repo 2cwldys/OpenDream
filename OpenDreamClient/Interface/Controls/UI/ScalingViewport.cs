@@ -65,6 +65,23 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     [ViewVariables(VVAccess.ReadWrite)] public Vector2i? FixedStretchSize { get; set; }
 
+    private bool _letterbox = true;
+
+    /// <summary>
+    ///     The map control's letterbox parameter. True: the whole view fits inside the control, with bars
+    ///     where the shapes differ. False (BYOND): the view fills the control and what overflows is cut off.
+    /// </summary>
+    public bool Letterbox {
+        get => _letterbox;
+        set {
+            if (_letterbox == value)
+                return;
+            _letterbox = value;
+            RectClipContent = !value;
+            InvalidateViewport();
+        }
+    }
+
     [ViewVariables(VVAccess.ReadWrite)]
     public ScalingViewportStretchMode StretchMode {
         get => _stretchMode;
@@ -154,7 +171,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
         if (FixedStretchSize == null) {
             var (ratioX, ratioY) = ourSize / vpSize;
-            var ratio = Math.Min(ratioX, ratioY);
+            var ratio = _letterbox ? Math.Min(ratioX, ratioY) : Math.Max(ratioX, ratioY);
 
             var size = vpSize * ratio;
             // Size
@@ -174,7 +191,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var vpSizeBase = ViewportSize;
         var ourSize = PixelSize;
         var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
-        var ratio = Math.Min(ratioX, ratioY);
+        var ratio = _letterbox ? Math.Min(ratioX, ratioY) : Math.Max(ratioX, ratioY);
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:
