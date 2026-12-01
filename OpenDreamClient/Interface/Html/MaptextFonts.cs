@@ -58,7 +58,8 @@ public static class MaptextFonts {
 
         foreach (var entry in familyList.Split(',')) {
             var family = entry.Trim().Trim('\'', '"').Trim();
-            if (!Families.TryGetValue(family, out var path))
+            if (!Families.TryGetValue(family, out var path) &&
+                !(SystemFontStandIns.TryGetValue(family, out var standIn) && Families.TryGetValue(standIn, out path)))
                 continue;
 
             size = Math.Max(size, 1);
@@ -75,6 +76,14 @@ public static class MaptextFonts {
     }
 
     public static bool IsRegistered(string? familyList) => TryGetFont(familyList, 8, out _);
+
+    /// <summary>
+    /// Windows fonts BYOND draws maptext with that a game cannot ship, mapped to the closest font it does ship:
+    /// FS13's floating chat asks for 'Small Fonts' (a Windows bitmap font).
+    /// </summary>
+    private static readonly Dictionary<string, string> SystemFontStandIns = new(StringComparer.OrdinalIgnoreCase) {
+        ["Small Fonts"] = "Grand9K Pixel",
+    };
 
     /// <summary>The family names a TrueType/OpenType file declares (name table IDs 16 and 1).</summary>
     private static IEnumerable<string> FamilyNames(byte[] data) {

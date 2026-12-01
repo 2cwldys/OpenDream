@@ -118,11 +118,29 @@ public class HtmlStyleTag : IMarkupTagHandler {
                 case "-dm-text-outline":
                     outline = ParseOutline(value);
                     break;
+                case "text-shadow":
+                    // Drawn as a 1px halo in the shadow colour (no blur here), and only where no outline is set.
+                    if (outline == null && TryParseShadowColor(value, out var shadowColor))
+                        outline = (shadowColor.WithAlpha(shadowColor.A * 0.6f), 1f);
+                    break;
                 case "font-family":
                     family = value;
                     break;
             }
         }
+    }
+
+    /// <summary>The colour of a CSS text-shadow ("0 0 15px #535AB2"); none for "none".</summary>
+    private static bool TryParseShadowColor(string value, out Color color) {
+        color = default;
+        foreach (var part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
+            if (part.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (TryParseCssColor(part, out color))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>"-dm-text-outline: 1px black" (also "none", and the sharp/square keywords BYOND accepts).</summary>

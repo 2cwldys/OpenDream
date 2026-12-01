@@ -80,8 +80,14 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                 }
             }
 
-            // BYOND starts maptext at the top of its box (maptext_height), not at the bottom.
-            var top = texture.Size.Y - lineHeight;
+            // BYOND puts maptext at the bottom of its box (maptext_height) unless the markup asks for top or middle
+            // (valign="top" on an element, or vertical-align); lines still run top to bottom within the text.
+            var blockHeight = (line + 1) * lineHeight;
+            var top = VerticalAlignment(maptext) switch {
+                VerticalAlign.Top => texture.Size.Y - lineHeight,
+                VerticalAlign.Middle => MathF.Floor((texture.Size.Y + blockHeight) / 2f) - lineHeight,
+                _ => blockHeight - lineHeight
+            };
 
             Vector2 GlyphPosition((Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline) glyph) {
                 var offset = lineAligns[glyph.Line] switch {
@@ -118,6 +124,25 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
     }
 
     private enum TextAlign { Left, Center, Right }
+
+    private enum VerticalAlign { Bottom, Middle, Top }
+
+    private static readonly System.Text.RegularExpressions.Regex VerticalAlignMarkup = new(
+        @"(?:valign\s*=\s*[""']?|vertical-align\s*:\s*)(top|middle|center|bottom)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>The first vertical alignment the markup asks for (valign= or vertical-align:); bottom otherwise.</summary>
+    private static VerticalAlign VerticalAlignment(string maptext) {
+        var match = VerticalAlignMarkup.Match(maptext);
+        if (!match.Success)
+            return VerticalAlign.Bottom;
+
+        return match.Groups[1].Value.ToLowerInvariant() switch {
+            "top" => VerticalAlign.Top,
+            "middle" or "center" => VerticalAlign.Middle,
+            _ => VerticalAlign.Bottom
+        };
+    }
 
     /// <summary>
     /// Keeps the alignment in force: &lt;center&gt;, align= and style text-align on an element apply until it closes.
