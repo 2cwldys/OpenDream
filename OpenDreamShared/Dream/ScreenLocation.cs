@@ -71,26 +71,29 @@ public sealed class ScreenLocation {
         ParseScreenLoc(screenLocation);
     }
 
-    public Vector2 GetViewPosition(Vector2 viewOffset, ViewRange view, float tileSize, Vector2i iconSize) {
-        // TODO: LEFT/RIGHT/TOP/BOTTOM need to stick to the edge of the visible map if the map's container is smaller than the map itself
-        
+    /// <param name="hiddenTiles">How many tiles of the view are cut off at each side when the map is bigger than its
+    /// control. LEFT/RIGHT/TOP/BOTTOM stick to the edge of the part that is visible, as in BYOND; WEST/EAST/NORTH/SOUTH
+    /// stay on the edge of the whole view.</param>
+    public Vector2 GetViewPosition(Vector2 viewOffset, ViewRange view, float tileSize, Vector2i iconSize, Vector2 hiddenTiles = default) {
         float x = (X + PixelOffsetX / tileSize);
         x += HorizontalAnchor switch {
-            HorizontalAnchor.West or HorizontalAnchor.Left => 0,
+            HorizontalAnchor.West => 0,
+            HorizontalAnchor.Left => hiddenTiles.X,
             // BYOND's CENTER is the middle of the view: halfway between two tiles when the view is an even number
             // of tiles across (games centre large screen icons on it). view.CenterX is whole tiles.
             HorizontalAnchor.Center => (view.Width - 1) / 2f,
             HorizontalAnchor.East => view.Width - 1,
-            HorizontalAnchor.Right => view.Width - (iconSize.X / tileSize),
+            HorizontalAnchor.Right => view.Width - hiddenTiles.X - (iconSize.X / tileSize),
             _ => throw new Exception($"Invalid horizontal anchor {HorizontalAnchor}")
         };
 
         float y = (Y + PixelOffsetY / tileSize);
         y += VerticalAnchor switch {
-            VerticalAnchor.South or VerticalAnchor.Bottom => 0,
+            VerticalAnchor.South => 0,
+            VerticalAnchor.Bottom => hiddenTiles.Y,
             VerticalAnchor.Center => (view.Height - 1) / 2f,
             VerticalAnchor.North => view.Height - 1,
-            VerticalAnchor.Top => view.Height - (iconSize.Y / tileSize),
+            VerticalAnchor.Top => view.Height - hiddenTiles.Y - (iconSize.Y / tileSize),
             _ => throw new Exception($"Invalid vertical anchor {VerticalAnchor}")
         };
 

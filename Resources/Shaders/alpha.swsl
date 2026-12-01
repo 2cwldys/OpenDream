@@ -1,39 +1,52 @@
 blend_mode none;
 light_mode unshaded;
 uniform highp float x;
-uniform highp float y;   
+uniform highp float y;
 uniform highp int flags;
 uniform sampler2D mask_texture;
 
+// BYOND's alpha mask: only the mask's alpha counts, the mask is centred on the image and moved by x/y pixels
+// (y up), and outside the mask counts as transparent. MASK_INVERSE (1) inverts it; MASK_SWAP (2) swaps the roles
+// of the image and the mask.
+highp float maskAlphaAt(sampler2D tex, highp vec2 uv) {
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0)
+        return 0.0;
+    return texture(tex, uv).a;
+}
+
 void fragment() {
-    highp vec4 mask_color;
-    highp vec4 new_color;
     highp vec2 mask_size = vec2(textureSize(mask_texture, 0));
     highp vec2 input_size = vec2(textureSize(TEXTURE, 0));
-    highp vec2 ratio;
-    
+    highp vec4 new_color;
+    highp float mask;
+
     bool mask_swap_flag = (flags & 2) == 2;
     bool mask_invert_flag = (flags & 1) == 1;
 
-    if(mask_swap_flag){        
-        ratio = mask_size/input_size;
-        new_color = texture(mask_texture, UV);  
-        mask_color = zTexture((-ratio/2.0+0.5)+UV*ratio);        
+    if (mask_swap_flag) {
+        // The mask texture is drawn, cut by the image's alpha.
+        highp vec2 ratio = mask_size / input_size;
+        highp vec2 shift = vec2(x, -y) / mask_size;
+        highp vec2 mask_uv = UV - shift;
+        if (mask_uv.x < 0.0 || mask_uv.y < 0.0 || mask_uv.x > 1.0 || mask_uv.y > 1.0)
+            new_color = vec4(0.0);
+        else
+            new_color = texture(mask_texture, mask_uv);
+        highp vec2 image_uv = (-ratio / 2.0 + 0.5) + mask_uv * ratio;
+        if (image_uv.x < 0.0 || image_uv.y < 0.0 || image_uv.x > 1.0 || image_uv.y > 1.0)
+            mask = 0.0;
+        else
+            mask = zTexture(image_uv).a;
     } else {
-        ratio = input_size/mask_size;
-        new_color = zTexture(UV);   
-        mask_color = texture(mask_texture, (-ratio/2.0+0.5)+UV*ratio);
-    }
-    
-    // The mask is the average of RGB multiplied by A
-    // Haven't actually tested this in BYOND, but it does give us behavior seen in SS13
-    highp float mask = (mask_color.r + mask_color.g + mask_color.b) / 3.0 * mask_color.a;
-
-    if(mask_invert_flag){
-        new_color.a *= 1.0-mask;
-    } else {
-        new_color.a *= mask;
+        highp vec2 ratio = input_size / mask_size;
+        new_color = zTexture(UV);
+        highp vec2 mask_uv = (-ratio / 2.0 + 0.5) + UV * ratio - vec2(x, -y) / mask_size;
+        mask = maskAlphaAt(mask_texture, mask_uv);
     }
 
+    if (mask_invert_flag)
+        mask = 1.0 - mask;
+
+    new_color.a *= mask;
     COLOR = new_color;
 }

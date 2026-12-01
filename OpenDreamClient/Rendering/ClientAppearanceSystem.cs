@@ -278,7 +278,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("x", dropShadow.X);
                     instance.SetParameter("y", dropShadow.Y);
                     instance.SetParameter("shadow_color", dropShadow.Color);
-                    // TODO: offset
+                    instance.SetParameter("offset", dropShadow.Offset);
                     break;
                 case DreamFilterLayer layer:
                     break;

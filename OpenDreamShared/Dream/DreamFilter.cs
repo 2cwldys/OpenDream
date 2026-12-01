@@ -71,13 +71,12 @@ public partial record DreamFilter {
             case DreamFilterBlur blur:
                 requiredSpace += new Vector2(blur.Size) * 2;
                 break;
-            case DreamFilterDropShadow dropShadow:
-                if (dropShadow.Size - dropShadow.X > 0)
-                    requiredSpace.X += (dropShadow.Size + dropShadow.X) * 2;
-
-                if (dropShadow.Size - dropShadow.Y > 0)
-                    requiredSpace.Y += (dropShadow.Size + dropShadow.Y) * 2;
+            case DreamFilterDropShadow dropShadow: {
+                // The shadow reaches out by its blur, its offset (grown before blurring) and its x/y shift.
+                var reach = Math.Abs(dropShadow.Size) + Math.Max(dropShadow.Offset, 0f);
+                requiredSpace += (new Vector2(reach) + Vector2.Abs(new(dropShadow.X, dropShadow.Y))) * 2;
                 break;
+            }
             case DreamFilterOutline outline:
                 requiredSpace += new Vector2(outline.Size) * 2;
                 break;

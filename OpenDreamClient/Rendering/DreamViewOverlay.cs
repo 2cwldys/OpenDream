@@ -541,9 +541,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //KEEP_TOGETHER groups
         if (iconMetaData.KeepTogetherGroup?.Count > 0) {
-            // TODO: Calculate an appropriate size based on overlays/underlays, offsets and transforms.
-            // For now, just generate a buffer of 128 pixels around the main icon...
-            Vector2i ktSize = (256, 256) + iconMetaData.MainIcon?.DMI?.IconSize ?? (0,0);
+            // Big enough for every overlay and underlay of the group: the farthest one's offset plus its own size on
+            // each side of the main icon, and at least 128 pixels (room for transforms), capped at 32 tiles a side.
+            Vector2 farthest = Vector2.Zero;
+            foreach (var ktItem in iconMetaData.KeepTogetherGroup) {
+                var itemSize = (Vector2)(ktItem.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize));
+                var offset = Vector2.Abs((ktItem.Position + ktItem.RenderPosOffset - iconMetaData.Position) * IconSize
+                                         + (ktItem.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
+                farthest = Vector2.Max(farthest, offset + itemSize);
+            }
+
+            int tilesX = Math.Clamp((int)MathF.Ceiling(farthest.X / IconSize) + 1, 4, 32);
+            int tilesY = Math.Clamp((int)MathF.Ceiling(farthest.Y / IconSize) + 1, 4, 32);
+            Vector2i ktSize = new Vector2i(tilesX * 2 * IconSize, tilesY * 2 * IconSize) + (iconMetaData.MainIcon?.DMI?.IconSize ?? (0,0));
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize);
             iconMetaData.RenderPosOffset -= ((ktSize/IconSize) - Vector2.One) * new Vector2(0.5f); //correct for KT group texture offset
         }
@@ -842,6 +852,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (ScreenOverlayEnabled) {
             using var _ = _prof.Group("screen objects");
 
+            // Tiles cut off at each side when the map is drawn bigger than its control (LEFT/TOP/... follow the visible edge).
+            var view = _interfaceManager.View;
+            var visible = _interfaceManager.DefaultMap?.Viewport.VisibleFraction ?? Vector2.One;
+            var hiddenTiles = new Vector2(view.Width * (1f - visible.X) / 2f, view.Height * (1f - visible.Y) / 2f);
+
             foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
                 if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite) || sprite.ScreenLocation == null)
                     continue;
@@ -851,7 +866,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     continue;
 
                 Vector2i dmiIconSize = sprite.Icon.DMI?.IconSize ?? new(IconSize, IconSize);
-                Vector2 position = sprite.ScreenLocation.GetViewPosition(worldAABB.BottomLeft, _interfaceManager.View, IconSize, dmiIconSize);
+                Vector2 position = sprite.ScreenLocation.GetViewPosition(worldAABB.BottomLeft, view, IconSize, dmiIconSize, hiddenTiles);
                 Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
 
                 // "A to B": BYOND resolves both ends with their anchors ("WEST,SOUTH to EAST,NORTH" spans the whole
@@ -859,7 +874,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // anchored range.
                 int repeatX = 1, repeatY = 1;
                 if (sprite.ScreenLocation.Range is { } range && iconSize.X > 0 && iconSize.Y > 0) {
-                    Vector2 end = range.GetViewPosition(worldAABB.BottomLeft, _interfaceManager.View, IconSize, dmiIconSize);
+                    Vector2 end = range.GetViewPosition(worldAABB.BottomLeft, view, IconSize, dmiIconSize, hiddenTiles);
                     repeatX = Math.Max(1, (int)MathF.Floor((end.X - position.X) / iconSize.X + 0.001f) + 1);
                     repeatY = Math.Max(1, (int)MathF.Floor((end.Y - position.Y) / iconSize.Y + 0.001f) + 1);
                 }

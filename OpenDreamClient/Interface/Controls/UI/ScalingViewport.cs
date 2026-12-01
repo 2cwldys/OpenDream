@@ -162,6 +162,24 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         _queuedScreenshots.Add(callback);
     }
 
+    /// <summary>
+    /// The share of the viewport that fits in this control on each axis: 1 when all of it shows (letterboxed or
+    /// exact), less when the map is drawn bigger than the control and its edges are cut off.
+    /// </summary>
+    public Vector2 VisibleFraction {
+        get {
+            if (_viewport == null)
+                return Vector2.One;
+
+            var drawBox = GetDrawBox();
+            var ourSize = (Vector2)PixelSize;
+            if (drawBox.Width <= 0 || drawBox.Height <= 0)
+                return Vector2.One;
+
+            return new Vector2(Math.Min(1f, ourSize.X / drawBox.Width), Math.Min(1f, ourSize.Y / drawBox.Height));
+        }
+    }
+
     // Draw box in pixel coords to draw the viewport at.
     public UIBox2i GetDrawBox() {
         DebugTools.AssertNotNull(_viewport);
