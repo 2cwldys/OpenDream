@@ -1839,6 +1839,7 @@ internal static class DreamProcNativeRoot {
         var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
 
         ViewAlgorithm.CalculateVisibility(viewData);
+        var seenWide = new HashSet<DreamObjectMovable>();
 
         var mapManager = bundle.MapManager;
         foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, false)) {
@@ -1849,7 +1850,9 @@ internal static class DreamProcNativeRoot {
 
             view.Add(new(cell.Turf));
             foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
+                // A wide object is on every turf it covers; list it once, as BYOND does.
+                if (movable.Loc == cell.Turf || seenWide.Add(movable))
+                    view.Add(new(movable));
             }
         }
 
@@ -3126,6 +3129,7 @@ internal static class DreamProcNativeRoot {
         var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
 
         ViewAlgorithm.CalculateVisibility(viewData);
+        var seenWide = new HashSet<DreamObjectMovable>();
 
         foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, true)) {
             if (tile == null || tile.IsVisible == false)
@@ -3135,7 +3139,9 @@ internal static class DreamProcNativeRoot {
 
             view.Add(new(cell.Turf));
             foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
+                // A wide object is on every turf it covers; list it once, as BYOND does.
+                if (movable.Loc == cell.Turf || seenWide.Add(movable))
+                    view.Add(new(movable));
             }
         }
 

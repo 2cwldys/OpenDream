@@ -1609,8 +1609,10 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         // SetLoc(null) takes the movable out of Cell.Movables, so take the slice first instead of
         // indexing into a list that shrinks under the loop.
         var removed = Cell.Movables.GetRange(start - 1, end - start);
-        foreach (var movable in removed)
-            movable.SetLoc(null);
+        foreach (var movable in removed) {
+            if (movable.Loc == Cell.Turf) // a wide object standing on another turf only covers this one
+                movable.SetLoc(null);
+        }
     }
 
     public override int GetLength() {
@@ -1625,7 +1627,8 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var dreamObject))
             return false;
 
-        return dreamObject.Loc == turf;
+        // Standing here, or covering this turf with its bounding box.
+        return dreamObject.Loc == turf || (dreamObject != null && Cell.Movables.Contains(dreamObject));
     }
 }
 
