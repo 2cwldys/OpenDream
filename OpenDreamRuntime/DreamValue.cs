@@ -67,6 +67,17 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
     private object? _refValue;
     private readonly float _floatValue;
 
+    /// <summary>
+    /// The live object this value refers to, or null (not an object, null, or deleted). For list searches: an
+    /// element equals a live object only when it holds that same reference.
+    /// </summary>
+    internal DreamObject? LiveObjectOrNull =>
+        Type == DreamValueType.DreamObject && _refValue is DreamObject { Deleted: false } obj ? obj : null;
+
+    /// <summary>Whether this value holds exactly this object reference; reads no field of the object.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool HoldsReference(DreamObject obj) => ReferenceEquals(_refValue, obj);
+
     #if TOOLS
     //ReSharper disable once NotAccessedField.Local
     private readonly ProfilerMemory? _tracyMemoryId; //only used for strings, since everything else is a value type or handled in DreamObject

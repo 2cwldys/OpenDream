@@ -215,8 +215,25 @@ public class DreamList : DreamObject, IDreamList {
         UpdateTracyContentsMemory();
     }
 
+    // Searching for a live object compares references only. DreamValue.Equals also reads every element's object to
+    // see whether it was deleted: a cache miss per element, which made "list -= x", "x in list" and Find() on the
+    // game's large lists most of the server's DM time. A live object equals an element only when the element holds
+    // that same reference, so the result is unchanged.
+    private int LastIndexOfValue(DreamValue value) {
+        if (value.LiveObjectOrNull is { } target) {
+            for (var i = _elements.Count - 1; i >= 0; i--) {
+                if (_elements[i].HoldsReference(target))
+                    return i;
+            }
+
+            return -1;
+        }
+
+        return _elements.LastIndexOf(value);
+    }
+
     public virtual void Remove(DreamValue value) {
-        int valueIndex = _elements.LastIndexOf(value);
+        int valueIndex = LastIndexOfValue(value);
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
@@ -241,6 +258,15 @@ public class DreamList : DreamObject, IDreamList {
     public virtual bool ContainsKey(DreamValue value) {
         var count = _elements.Count;
 
+        if (value.LiveObjectOrNull is { } target) {
+            for (int i = 0; i < count; i++) {
+                if (_elements[i].HoldsReference(target))
+                    return true;
+            }
+
+            return false;
+        }
+
         for (int i = 0; i < count; i++) {
             if (_elements[i].Equals(value))
                 return true;
@@ -255,6 +281,14 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual int FindIndex(DreamValue value, int start = 1, int end = 0) {
         if (end == 0 || end > _elements.Count) end = _elements.Count + 1;
+
+        if (value.LiveObjectOrNull is { } target) {
+            for (int i = start; i < end; i++) {
+                if (_elements[i - 1].HoldsReference(target)) return i;
+            }
+
+            return 0;
+        }
 
         for (int i = start; i < end; i++) {
             if (_elements[i - 1].Equals(value)) return i;
