@@ -102,7 +102,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         // Then, the verbs on objects around us
         var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
-        foreach (var entity in viewOverlay.EntitiesInView) {
+        foreach (var entity in NearbyVerbSources(viewOverlay.EntitiesInView)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
             if (sprite.Icon.Appearance is not { } appearance)
@@ -151,10 +151,15 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                     case VerbAccessibility.InRange:
                     case VerbAccessibility.ORange:
                     case VerbAccessibility.InORange: {
-                        if(_playerManager.LocalEntity is not null)
+                        // These need a mob to measure from. (This read "is not null", which hid every view()/oview()/
+                        // range() verb from anyone who had a mob: most object verbs in a game.)
+                        if(_playerManager.LocalEntity is null)
                             continue;
-                        if(verb.Range < 0)
-                            continue;
+
+                        // No range given means the client's view, as in BYOND
+                        var verbRange = verb.Range >= 0
+                            ? verb.Range
+                            : Math.Max(_interfaceManager.View.Width, _interfaceManager.View.Height) / 2;
 
                         var usrUid = _playerManager.LocalEntity;
                         var srcUid = entity;
@@ -168,7 +173,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                             var usrPos = _transformSystem.GetWorldPosition(usrXform);
                             var srcPos = _transformSystem.GetWorldPosition(srcXform);
 
-                            if(usrPos != srcPos && (Math.Abs(usrPos.X - srcPos.X) > verb.Range || Math.Abs(usrPos.Y - srcPos.Y) > verb.Range))
+                            if(usrPos != srcPos && (Math.Abs(usrPos.X - srcPos.X) > verbRange || Math.Abs(usrPos.Y - srcPos.Y) > verbRange))
                                 continue;
                         } else {
                             if(srcXform.ParentUid == usrUid) {
@@ -242,6 +247,32 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// </summary>
     /// <param name="commandName">Command-name to look for</param>
     /// <returns>The ID, target, and verb information if a verb was found</returns>
+    /// <summary>
+    /// What is in view, and always the player's own mob and what it carries: their verbs exist wherever the mob is,
+    /// also off the map (the lobby, inside a pod), where nothing is "in view".
+    /// </summary>
+    private IEnumerable<EntityUid> NearbyVerbSources(HashSet<EntityUid> inView) {
+        foreach (var entity in inView)
+            yield return entity;
+
+        if (_playerManager.LocalEntity is not { } local || !_xformQuery.TryGetComponent(local, out var localXform))
+            yield break;
+
+        if (!inView.Contains(local))
+            yield return local;
+
+        // What the mob is inside (a pod, a locker): verbs with "set src = usr.loc" live there
+        var container = localXform.ParentUid;
+        if (container.IsValid() && container != localXform.GridUid && container != localXform.MapUid && !inView.Contains(container))
+            yield return container;
+
+        var children = localXform.ChildEnumerator;
+        while (children.MoveNext(out var child)) {
+            if (!inView.Contains(child))
+                yield return child;
+        }
+    }
+
     public (int Id, ClientObjectReference Src, VerbInfo VerbInfo)? FindVerbWithCommandName(string commandName) {
         foreach (var verb in GetExecutableVerbs(true)) {
             if (verb.VerbInfo.GetCommandName() == commandName)
