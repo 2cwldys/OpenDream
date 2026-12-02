@@ -54,7 +54,8 @@ public class DreamObject {
     protected ServerVerbSystem? VerbSystem => ObjectDefinition.VerbSystem;
     protected ServerDreamParticlesSystem? ParticlesSystem => ObjectDefinition.ParticlesSystem;
 
-    protected Dictionary<string, DreamValue>? Variables;
+    /// <summary>The variables this object has given a value of its own.</summary>
+    protected DreamVarStore Variables;
 
 #if TOOLS
     protected ProfilerMemory? TracyMemoryId;
@@ -113,16 +114,11 @@ public class DreamObject {
         // Freeing up the slot for later reuse, as well as the .NET hard ref
         DreamRefManager.DeleteRef(RefId);
 
-        if (Variables != null) {
-            foreach (var varValue in Variables.Values) {
-                varValue.DecRef();
-            }
-        }
+        Variables.ReleaseAll();
 
         //we release all relevant information, making this a very tiny object
         Tag = null;
         Deleted = true;
-        Variables = null;
         _varsList?.DecRef();
         _varsList?.Delete();
         _varsList = null;
@@ -254,7 +250,7 @@ public class DreamObject {
                 value = (Tag != null) ? new(Tag) : DreamValue.Null;
                 return true;
             default:
-                var success = (Variables?.TryGetValue(varName, out value) is true) ||
+                var success = Variables.TryGetValue(varName, out value) ||
                                (ObjectDefinition.Variables.TryGetValue(varName, out value)) ||
                                (ObjectDefinition.GlobalVariables.TryGetValue(varName, out var globalIndex)) && ObjectDefinition.DreamManager.Globals.TryGetValue(globalIndex, out value);
 
@@ -277,10 +273,11 @@ public class DreamObject {
             default:
                 if (ObjectDefinition.ConstVariables is not null && ObjectDefinition.ConstVariables.Contains(varName))
                     throw new DMException($"Cannot set const var \"{varName}\" on {ObjectDefinition.Type}");
-                if (!ObjectDefinition.Variables.ContainsKey(varName))
+                if (!ObjectDefinition.Variables.TryGetValue(varName, out var initialValue))
                     throw new DMException($"Cannot set var \"{varName}\" on {ObjectDefinition.Type}");
 
-                SetVariableValue(varName, value);
+                // (a variable set to its type's initial value keeps no value of its own)
+                Variables.Set(varName, value, initialValue);
                 break;
         }
     }
@@ -307,11 +304,7 @@ public class DreamObject {
     public void SetVariableValue(string name, DreamValue value) {
         DebugTools.Assert(!Deleted, "Cannot call SetVariableValue() on a deleted object");
 
-        Variables ??= new(4);
-        value.IncRef();
-        if (Variables.TryGetValue(name, out var oldValue))
-            oldValue.DecRef();
-        Variables[name] = value;
+        Variables.Set(name, value);
     }
 
     #endregion Variables

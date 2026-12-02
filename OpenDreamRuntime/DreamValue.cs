@@ -74,6 +74,31 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
     internal DreamObject? LiveObjectOrNull =>
         Type == DreamValueType.DreamObject && _refValue is DreamObject { Deleted: false } obj ? obj : null;
 
+    /// <summary>
+    /// Whether this is the same constant as <paramref name="other"/>: the same number, the same text, the same type
+    /// path, resource or proc, or both null. Never true for an object or an appearance.
+    /// </summary>
+    internal readonly bool IsSameConstant(in DreamValue other) {
+        if (Type != other.Type)
+            return false;
+
+        switch (Type) {
+            case DreamValueType.Float:
+                return BitConverter.SingleToInt32Bits(_floatValue) == BitConverter.SingleToInt32Bits(other._floatValue);
+            case DreamValueType.String:
+                return ReferenceEquals(_refValue, other._refValue) ||
+                       string.Equals(Unsafe.As<string>(_refValue), Unsafe.As<string>(other._refValue));
+            case DreamValueType.DreamObject:
+                return _refValue == null && other._refValue == null;
+            case DreamValueType.DreamResource:
+            case DreamValueType.DreamType:
+            case DreamValueType.DreamProc:
+                return ReferenceEquals(_refValue, other._refValue);
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Whether this value holds exactly this object reference; reads no field of the object.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool HoldsReference(DreamObject obj) => ReferenceEquals(_refValue, obj);
