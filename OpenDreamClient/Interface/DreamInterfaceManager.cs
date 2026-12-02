@@ -194,8 +194,32 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         ShowPrompt(prompt);
     }
 
+    /// <summary>browse()'s window options ("titlebar=0;can_resize=0") as DMF window properties.</summary>
+    private static Dictionary<string, string>? BrowseWindowProperties(string? options) {
+        if (string.IsNullOrEmpty(options))
+            return null;
+
+        var properties = new Dictionary<string, string>();
+        foreach (var option in options.Split(';', StringSplitOptions.RemoveEmptyEntries)) {
+            var parts = option.Split('=', 2);
+            if (parts.Length != 2)
+                continue;
+
+            var value = parts[1].Trim() is "0" or "false" ? "false" : "true";
+            switch (parts[0].Trim()) {
+                case "titlebar": properties["titlebar"] = value; break;
+                case "can_resize": properties["can-resize"] = value; break;
+                case "can_minimize": properties["can-minimize"] = value; break;
+                case "can_close": properties["can-close"] = value; break;
+            }
+        }
+
+        return properties.Count > 0 ? properties : null;
+    }
+
     private void RxBrowse(MsgBrowse pBrowse) {
         var referencedElement = (pBrowse.Window != null) ? FindElementWithId(pBrowse.Window) : DefaultWindow;
+        var windowProperties = BrowseWindowProperties(pBrowse.WindowOptions);
 
         if (pBrowse.HtmlSource == null && referencedElement != null) {
             // Closing the referenced window or browser
@@ -214,6 +238,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (referencedElement is ControlWindow window) {
                     outputBrowser = null;
 
+                    // An existing window takes the options too (FS13's say box is a skin window that tgui opens
+                    // with titlebar=0)
+                    if (windowProperties != null && window != DefaultWindow) {
+                        foreach (var (property, value) in windowProperties)
+                            window.SetProperty(property, value, manualWinset: true);
+                    }
+
                     // Find a browser within this window
                     foreach (var childControl in window.ChildControls) {
                         if (childControl is not ControlBrowser browser)
@@ -224,7 +255,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     }
                 } else if (pBrowse.Window != null) {
                     // Creating a new popup
-                    var popup = new BrowsePopup(pBrowse.Window, pBrowse.Size, _clyde.MainWindow);
+                    var popup = new BrowsePopup(pBrowse.Window, pBrowse.Size, _clyde.MainWindow, windowProperties);
                     popup.Closed += () => { Windows.Remove(pBrowse.Window); };
 
                     outputBrowser = popup.Browser;
@@ -395,6 +426,90 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
         if (DefaultMap != null)
             DefaultMap.Viewport.Eye = _eyeManager.CurrentEye;
+
+        RunSelfTest(frameEventArgs.DeltaSeconds);
+    }
+
+    // ---- self-test (cvar opendream.selftest; see InterfaceSelfTestCVars) ----
+    private Queue<string>? _selfTestSteps;
+    private float _selfTestWait;
+    private readonly ISawmill _selfTestSawmill = Logger.GetSawmill("opendream.selftest");
+
+    private void RunSelfTest(float deltaSeconds) {
+        if (DefaultWindow == null)
+            return; // the interface has not loaded yet
+
+        if (_selfTestSteps == null) {
+            var steps = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>().GetCVar(InterfaceSelfTestCVars.SelfTest);
+            _selfTestSteps = new Queue<string>(steps.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            _selfTestWait = 20f;
+            if (_selfTestSteps.Count > 0)
+                _selfTestSawmill.Info($"{_selfTestSteps.Count} steps queued, starting in {_selfTestWait} s");
+        }
+
+        if (_selfTestSteps.Count == 0)
+            return;
+
+        _selfTestWait -= deltaSeconds;
+        if (_selfTestWait > 0f)
+            return;
+
+        _selfTestWait = 3f;
+        var step = _selfTestSteps.Dequeue();
+        try {
+            switch (step) {
+                case "state":
+                    LogSelfTestState();
+                    break;
+                case "quit":
+                    _selfTestSawmill.Info("quit");
+                    _gameController.Shutdown("self-test finished");
+                    break;
+                default:
+                    _selfTestSawmill.Info($"run: {step}");
+                    RunCommand(step);
+                    break;
+            }
+        } catch (Exception e) {
+            _selfTestSawmill.Error($"step \"{step}\" threw: {e}");
+        }
+    }
+
+    private void LogSelfTestState() {
+        string Get(string control, string property) {
+            try {
+                return FindElementWithId(control) == null ? "(no such control)" : WinGet(control, property);
+            } catch (Exception e) {
+                return $"(threw {e.GetType().Name})";
+            }
+        }
+
+        var focused = _uiManager.KeyboardFocused;
+        _selfTestSawmill.Info("state:"
+            + $" macro={Get("mainwindow", "macro")}"
+            + $" inputContext={_inputManager.Contexts.ActiveContext.Name}"
+            + $" keyboard={(focused == null ? "none" : focused.GetType().Name + ":" + focused.Name)}"
+            + $" map.focus={Get("mapwindow.map", "focus")}"
+            + $" input.focus={Get("input", "focus")}"
+            + $" say.visible={Get("tgui_say", "is-visible")}"
+            + $" say.pos={Get("tgui_say", "pos")}"
+            + $" say.size={Get("tgui_say", "size")}"
+            + $" say.titlebar={Get("tgui_say", "titlebar")}"
+            + $" say.browser.focus={Get("tgui_say.browser", "focus")}"
+            + $" main.pos={Get("mainwindow", "pos")}"
+            + $" main.size={Get("mainwindow", "size")}"
+            + $" main.maximized={Get("mainwindow", "is-maximized")}"
+            + $" split={Get("mainwindow.split", "splitter")}"
+            + $" mapwindow.size={Get("mapwindow", "size")}"
+            + $" view={View.Width}x{View.Height}");
+
+        // Every real window that is showing: its frame and place (tgui windows are popups made by browse())
+        foreach (var (id, window) in Windows) {
+            if (window.WindowDescriptor.IsPane.Value || window == DefaultWindow || !window.WindowDescriptor.IsVisible.Value)
+                continue;
+
+            _selfTestSawmill.Info($"window {id}: titlebar={Get(id, "titlebar")} can-resize={Get(id, "can-resize")} pos={Get(id, "pos")} size={Get(id, "size")}");
+        }
     }
 
     public InterfaceElement? FindElementWithId(string id) {
@@ -707,6 +822,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     continue;
                 } else if (winset.Key == "id") { // This is used to set the target, not an actual winset
                     continue;
+                } else if (winset.Key == "browser-options") {
+                    // BYOND 516: options for every browser control ("+byondstorage", "+find,refresh")
+                    if (winset.Value is string browserOptions) {
+                        foreach (var window in Windows.Values) {
+                            foreach (var control in window.ChildControls) {
+                                if (control is ControlBrowser browser)
+                                    browser.ApplyBrowserOptions(browserOptions);
+                            }
+                        }
+                    }
+
+                    continue;
                 }
 
                 var parsed = DMFParser.GlobalWinSet($"{winset.Key}={winset.Value}", _serializationManager);
@@ -757,8 +884,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
         } else {
             InterfaceElement? element = FindElementWithId(controlId);
+            // A value in quotes is that text without them, as in BYOND (winset(c, "infobuttons", "image='[ref]'"))
+            static string Unquote(string value) =>
+                value.Length >= 2 && (value[0] == '"' || value[0] == (char)39) && value[^1] == value[0] ? value[1..^1] : value;
+
             var attributes = winsets
-                .Select(pair => (pair.Key, pair.Value as string ?? string.Empty))
+                .Select(pair => (pair.Key, Unquote(pair.Value as string ?? string.Empty)))
                 .ToDictionary();
 
             if (element == null && attributes.TryGetValue("parent", out var parentId)) {

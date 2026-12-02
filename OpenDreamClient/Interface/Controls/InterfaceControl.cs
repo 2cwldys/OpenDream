@@ -85,13 +85,30 @@ public abstract class InterfaceControl : InterfaceElement {
             case "pos":
                 value = new DMFPropertyPos(UIElement.Position);
                 return true;
+            case "focus":
+                value = new DMFPropertyBool(HasFocus());
+                return true;
             default:
                 return base.TryGetProperty(property, out value);
         }
     }
 
+    /// <summary>Whether this control has the keyboard (winget "focus").</summary>
+    protected virtual bool HasFocus() => UIElement.HasKeyboardFocus();
+
+    /// <summary>Gives this control the keyboard (winset "focus=true").</summary>
+    protected virtual void GrabFocus() {
+        if (UIElement.CanKeyboardFocus)
+            UIElement.GrabKeyboardFocus();
+    }
+
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
+            case "focus":
+                // An action, not a stored setting
+                if (new DMFPropertyBool(value).Value)
+                    GrabFocus();
+                return;
             case "size":
                 var size = new DMFPropertySize(value);
                 ControlDescriptor.Size = size;

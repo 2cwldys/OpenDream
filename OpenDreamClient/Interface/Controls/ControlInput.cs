@@ -50,11 +50,6 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
-            case "focus":
-                var focusValue = new DMFPropertyBool(value);
-                if (focusValue.Value)
-                    _textBox.GrabKeyboardFocus();
-                break;
             case "text":
                 _textBox.Text = value;
                 break;
@@ -63,6 +58,10 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 break;
         }
     }
+
+    protected override bool HasFocus() => _textBox.HasKeyboardFocus();
+
+    protected override void GrabFocus() => _textBox.GrabKeyboardFocus();
 
     private void ResetText() {
         var command = InputDescriptor.Command.Value;

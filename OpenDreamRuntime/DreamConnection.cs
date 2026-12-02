@@ -486,6 +486,7 @@ public sealed partial class DreamConnection {
     public void Browse(string? body, string? options) {
         string? window = null;
         Vector2i size = (480, 480);
+        System.Text.StringBuilder? windowOptions = null;
 
         if (options != null) {
             foreach (string option in options.Split(',', ';', '&')) {
@@ -502,6 +503,12 @@ public sealed partial class DreamConnection {
                         string[] sizeSeparated = value.Split("x", 2);
 
                         size = (int.Parse(sizeSeparated[0]), int.Parse(sizeSeparated[1]));
+                    } else if (key is "titlebar" or "can_resize" or "can_minimize" or "can_close") {
+                        // The options that shape the window go to the client as given
+                        windowOptions ??= new();
+                        if (windowOptions.Length > 0)
+                            windowOptions.Append(';');
+                        windowOptions.Append(key).Append('=').Append(value);
                     }
                 }
             }
@@ -510,7 +517,8 @@ public sealed partial class DreamConnection {
         var msg = new MsgBrowse() {
             Size = size,
             Window = window,
-            HtmlSource = body
+            HtmlSource = body,
+            WindowOptions = windowOptions?.ToString()
         };
 
         Session?.Channel.SendMessage(msg);

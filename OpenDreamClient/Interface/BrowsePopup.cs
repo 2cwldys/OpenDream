@@ -17,7 +17,8 @@ internal sealed class BrowsePopup {
     public BrowsePopup(
         string name,
         Vector2i size,
-        IClydeWindow ownerWindow) {
+        IClydeWindow ownerWindow,
+        IReadOnlyDictionary<string, string>? windowProperties = null) {
         WindowDescriptor popupWindowDescriptor = new WindowDescriptor(name,
             new() {
                 new ControlDescriptorBrowser {
@@ -29,6 +30,18 @@ internal sealed class BrowsePopup {
             }) {
                 Size = new DMFPropertySize(size)
             };
+
+        // browse()'s window options (no title bar and so on) before the window is made
+        if (windowProperties != null) {
+            if (windowProperties.TryGetValue("titlebar", out var titleBar))
+                popupWindowDescriptor.TitleBar = new DMFPropertyBool(titleBar);
+            if (windowProperties.TryGetValue("can-resize", out var canResize))
+                popupWindowDescriptor.CanResize = new DMFPropertyBool(canResize);
+            if (windowProperties.TryGetValue("can-minimize", out var canMinimize))
+                popupWindowDescriptor.CanMinimize = new DMFPropertyBool(canMinimize);
+            if (windowProperties.TryGetValue("can-close", out var canClose))
+                popupWindowDescriptor.CanClose = new DMFPropertyBool(canClose);
+        }
 
         WindowElement = new ControlWindow(popupWindowDescriptor);
         WindowElement.CreateChildControls();

@@ -70,6 +70,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         return _panel;
     }
 
+    // The keyboard goes to the page itself (tgui say winsets tgui_say.browser.focus=true when it opens)
+    protected override bool HasFocus() => _webView.HasKeyboardFocus();
+
+    protected override void GrabFocus() => _webView.GrabKeyboardFocus();
+
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
@@ -174,6 +179,55 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     /// <summary>
+    /// BYOND 516's page storage: window.hubStorage, window.domainStorage and window.serverStorage, kept between
+    /// sessions (here in the embedded browser's localStorage, one prefix each), announced to the page with the
+    /// "byondstorageupdated" event it waits for.
+    /// </summary>
+    private const string ByondStorageScript = @"(function () {
+  if (!window.hubStorage || !window.hubStorage.getItem) {
+    var make = function (prefix) {
+      var keys = function () {
+        var found = [];
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var key = window.localStorage.key(i);
+          if (key && key.indexOf(prefix) === 0) found.push(key);
+        }
+        return found;
+      };
+      return {
+        getItem: function (key) { return window.localStorage.getItem(prefix + key); },
+        setItem: function (key, value) { window.localStorage.setItem(prefix + key, String(value)); },
+        removeItem: function (key) { window.localStorage.removeItem(prefix + key); },
+        clear: function () { keys().forEach(function (key) { window.localStorage.removeItem(key); }); },
+        key: function (index) { var all = keys(); return index < all.length ? all[index].substring(prefix.length) : null; },
+        get length() { return keys().length; }
+      };
+    };
+    try {
+      window.hubStorage = make('byond.hub.');
+      window.domainStorage = make('byond.domain.');
+      window.serverStorage = make('byond.server.');
+    } catch (e) {
+      return;
+    }
+  }
+  document.dispatchEvent(new Event('byondstorageupdated'));
+})();";
+
+    /// <summary>
+    /// Applies a browser-options value ("+byondstorage", "-byondstorage", "+find,refresh,devtools"). Only the page
+    /// storage does anything here; the browser's own find, refresh and devtools options are accepted.
+    /// </summary>
+    public void ApplyBrowserOptions(string options) {
+        foreach (var option in options.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+            // A '+' in a URL query arrives as a space
+            var name = option.TrimStart('+', ' ');
+            if (name.Equals("byondstorage", StringComparison.OrdinalIgnoreCase) && !option.StartsWith('-'))
+                _webView.ExecuteJavaScript(ByondStorageScript);
+        }
+    }
+
+    /// <summary>
     /// Handles an embedded winset
     /// <code>byond://winset?command=.quit</code>
     /// </summary>
@@ -186,6 +240,18 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // We need to extract the control element (if one was included)
         string? element = queryParams.Get("element");
         queryParams.Remove("element");
+
+        // browser-options is about this page's own browser (BYOND 516): "+byondstorage" asks for the page storage
+        if (queryParams.Get("browser-options") is { } browserOptions) {
+            queryParams.Remove("browser-options");
+            ApplyBrowserOptions(browserOptions);
+
+            // Byond.winset(null, 'browser-options', ...) sends an empty id with it; nothing else is left to set
+            if (string.IsNullOrEmpty(queryParams.Get("id")))
+                queryParams.Remove("id");
+            if (queryParams.AllKeys.Length == 0) // (not .Count: the content sandbox does not allow it)
+                return;
+        }
 
         // Wrap each parameter in quotes so the entire value is used.
         // Not "id": it names the element the other parameters apply to (BYOND's byond://winset?id=x&...),
@@ -205,6 +271,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         modifiedQuery = modifiedQuery!.Replace('&', ';'); // TODO: More robust parsing
 
         // We can finally call winset
+        _sawmill.Debug($"page {ControlDescriptor.Id.AsRaw()} winset {element}: {modifiedQuery}");
         InterfaceManager.WinSet(element, modifiedQuery);
     }
 
@@ -262,6 +329,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         // Execute the callback
         var json = jsonBuilder.ToString();
+        _sawmill.Debug($"page {ControlDescriptor.Id.AsRaw()} winget {elementId} {property}: {json}");
         _webView.ExecuteJavaScript($"{callback}({json})");
     }
 

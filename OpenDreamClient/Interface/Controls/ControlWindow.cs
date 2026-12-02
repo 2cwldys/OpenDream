@@ -106,6 +106,8 @@ public sealed partial class ControlWindow : InterfaceControl {
         window.Owner = _clyde.MainWindow;
         // titlebar=false: the window has none (tgui windows and FS13's say box draw their own)
         window.WindowStyles = WindowDescriptor.TitleBar.Value ? OSWindowStyles.None : OSWindowStyles.NoTitleBar;
+        _appliedTitleBar = WindowDescriptor.TitleBar.Value;
+        _appliedCanResize = true; // made resizable; UpdateWindowAttributes applies can-resize=false below
 
         _myWindow = (window, _myWindow.clydeWindow);
         window.Create();
@@ -221,6 +223,17 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         if (osWindow != null && osWindow.ClydeWindow != null) {
             osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
+
+            // titlebar and can-resize can change after the window exists (browse() options, winset)
+            if (_appliedTitleBar != WindowDescriptor.TitleBar.Value) {
+                _appliedTitleBar = WindowDescriptor.TitleBar.Value;
+                osWindow.ClydeWindow.SetBordered(_appliedTitleBar);
+            }
+
+            if (_appliedCanResize != WindowDescriptor.CanResize.Value) {
+                _appliedCanResize = WindowDescriptor.CanResize.Value;
+                osWindow.ClydeWindow.SetResizable(_appliedCanResize);
+            }
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         }
@@ -230,6 +243,10 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private bool _madeFullscreen;
+
+    // The frame the OS window has now (set when it is created, changed when the descriptor changes)
+    private bool _appliedTitleBar = true;
+    private bool _appliedCanResize = true;
 
     // A pos winset before the OS window exists, applied when it is created
     private Vector2i? _pendingPosition;

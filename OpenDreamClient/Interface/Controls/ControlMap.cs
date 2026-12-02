@@ -118,6 +118,14 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         }
     }
 
+    // The map has the keyboard when no text box or page does: keys then run macros. Giving it the keyboard takes it
+    // from whichever control had it (the skin's Tab macro and tgui say winset map.focus=true to hand it back).
+    protected override bool HasFocus() => _uiManager.KeyboardFocused == null || _uiManager.KeyboardFocused == Viewport;
+
+    protected override void GrabFocus() {
+        _uiManager.KeyboardFocused?.ReleaseKeyboardFocus();
+    }
+
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
         _hoverDue = true;
     }
