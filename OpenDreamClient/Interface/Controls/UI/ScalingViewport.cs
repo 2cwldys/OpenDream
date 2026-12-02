@@ -81,7 +81,25 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
             if (_letterbox == value)
                 return;
             _letterbox = value;
-            RectClipContent = !value;
+            RectClipContent = !_letterbox || _fixedZoom > 0;
+            InvalidateViewport();
+        }
+    }
+
+    private float _fixedZoom;
+
+    /// <summary>
+    ///     The map control's zoom parameter. 0: the view is stretched to the control (see <see cref="Letterbox"/>).
+    ///     Any other number: each icon pixel is that many screen pixels wide, the map is centred in the control and
+    ///     what does not fit is cut off.
+    /// </summary>
+    public float FixedZoom {
+        get => _fixedZoom;
+        set {
+            if (_fixedZoom == value)
+                return;
+            _fixedZoom = value;
+            RectClipContent = !_letterbox || _fixedZoom > 0;
             InvalidateViewport();
         }
     }
@@ -184,6 +202,16 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
     }
 
+    /// <summary>Screen pixels per icon pixel as the map is drawn now (0 before the first draw).</summary>
+    public float DrawnScale {
+        get {
+            if (_viewport == null || ViewportSize.X <= 0)
+                return 0;
+
+            return GetDrawBox().Width / (float)ViewportSize.X;
+        }
+    }
+
     // Draw box in pixel coords to draw the viewport at.
     public UIBox2i GetDrawBox() {
         DebugTools.AssertNotNull(_viewport);
@@ -191,7 +219,13 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var vpSize = _viewport!.Size;
         var ourSize = (Vector2)PixelSize;
 
-        if (FixedStretchSize == null) {
+        if (_fixedZoom > 0) {
+            // A set zoom: that many screen pixels per icon pixel, centred
+            var size = (Vector2)ViewportSize * _fixedZoom;
+            var pos = (ourSize - size) / 2;
+
+            return (UIBox2i)UIBox2.FromDimensions(pos, size);
+        } else if (FixedStretchSize == null) {
             var (ratioX, ratioY) = ourSize / vpSize;
             var ratio = _letterbox ? Math.Min(ratioX, ratioY) : Math.Max(ratioX, ratioY);
 
@@ -213,7 +247,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var vpSizeBase = ViewportSize;
         var ourSize = PixelSize;
         var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
-        var ratio = _letterbox ? Math.Min(ratioX, ratioY) : Math.Max(ratioX, ratioY);
+        var ratio = _fixedZoom > 0 ? _fixedZoom : _letterbox ? Math.Min(ratioX, ratioY) : Math.Max(ratioX, ratioY);
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:

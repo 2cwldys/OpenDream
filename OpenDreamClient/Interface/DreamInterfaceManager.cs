@@ -501,7 +501,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             + $" main.maximized={Get("mainwindow", "is-maximized")}"
             + $" split={Get("mainwindow.split", "splitter")}"
             + $" mapwindow.size={Get("mapwindow", "size")}"
-            + $" view={View.Width}x{View.Height}");
+            + $" view={View.Width}x{View.Height}"
+            + $" map.size={Get("mapwindow.map", "size")} map.zoom={Get("mapwindow.map", "zoom")}"
+            + $" map.zoom-mode={Get("mapwindow.map", "zoom-mode")} map.letterbox={Get("mapwindow.map", "letterbox")}"
+            + $" map.drawn-scale={DefaultMap?.Viewport.DrawnScale.ToString("F3", CultureInfo.InvariantCulture) ?? "none"}");
 
         // Every real window that is showing: its frame and place (tgui windows are popups made by browse())
         foreach (var (id, window) in Windows) {

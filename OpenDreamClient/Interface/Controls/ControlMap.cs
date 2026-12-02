@@ -49,14 +49,26 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
                 MapDescriptor.FontSize.Value > 0 ? (int)MathF.Round(MapDescriptor.FontSize.Value) : null;
         }
 
-        Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
-            "blur" => ScalingViewportStretchMode.Bilinear,
-            "distort" => ScalingViewportStretchMode.Nearest,
-
-            // TODO: "tries to keep the look of individual pixels,
-            //          but will adjust to non-integer zooms (like 1.1x) by blending neighboring pixels"
-            "normal" or _ => ScalingViewportStretchMode.Nearest
-        };
+        switch (MapDescriptor.ZoomMode.Value) {
+            case "blur":
+                // The map at its own size, stretched with bilinear sampling: soft at any zoom
+                Viewport.RenderScaleMode = ScalingViewportRenderScaleMode.Fixed;
+                Viewport.FixedRenderScale = 1;
+                Viewport.StretchMode = ScalingViewportStretchMode.Bilinear;
+                break;
+            case "distort":
+                // Point sampling at any zoom: no blending, pixels of uneven size at zooms that are not whole
+                Viewport.RenderScaleMode = ScalingViewportRenderScaleMode.CeilInt;
+                Viewport.StretchMode = ScalingViewportStretchMode.Nearest;
+                break;
+            default:
+                // "normal": "tries to keep the look of individual pixels, but will adjust to non-integer zooms
+                // (like 1.1x) by blending neighboring pixels". Whole pixels up to the next whole zoom, then
+                // blended down to the real one; at a whole zoom nothing is blended.
+                Viewport.RenderScaleMode = ScalingViewportRenderScaleMode.CeilInt;
+                Viewport.StretchMode = ScalingViewportStretchMode.Bilinear;
+                break;
+        }
 
         UpdateViewRange(InterfaceManager.View);
     }
@@ -66,17 +78,17 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         var viewHeight = Math.Max(view.Height, 1);
 
         Viewport.ViewportSize = new Vector2i(viewWidth, viewHeight) * InterfaceManager.IconSize;
-        if (MapDescriptor.IconSize.Value != 0) {
-            // BYOND supports a negative number here (flips the view), but we're gonna enforce a positive number instead
-            var iconSize = Math.Max(MapDescriptor.IconSize.Value, 1);
 
-            Viewport.SetWidth = iconSize * viewWidth;
-            Viewport.SetHeight = iconSize * viewHeight;
-        } else {
-            // icon-size of 0 means stretch to fit the available space
-            Viewport.SetWidth = float.NaN;
-            Viewport.SetHeight = float.NaN;
-        }
+        // zoom: screen pixels per icon pixel; 0 stretches the view to the control. icon-size is its older form, in
+        // pixels per icon. (BYOND takes a negative icon-size to flip the view; a positive one is enforced here.)
+        var zoom = MapDescriptor.Zoom.Value;
+        if (zoom == 0 && MapDescriptor.IconSize.Value != 0)
+            zoom = Math.Max(MapDescriptor.IconSize.Value, 1) / (float)InterfaceManager.IconSize;
+
+        // The control always takes the room it is given: a zoomed map is centred in it and cut off at its edges
+        Viewport.FixedZoom = Math.Max(zoom, 0);
+        Viewport.SetWidth = float.NaN;
+        Viewport.SetHeight = float.NaN;
     }
 
     protected override Control CreateUIElement() {
