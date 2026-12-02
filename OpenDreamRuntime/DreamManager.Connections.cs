@@ -273,6 +273,13 @@ public sealed partial class DreamManager {
         if (_dreamResourceManager.TryLoadResource(message.ResourcePathOrRef, out var dreamResource)) {
             msg.ResourceId = dreamResource.Id;
             msg.Success = true;
+        } else if (message.ResourcePathOrRef.StartsWith("[0x")) {
+            // A resource named by its \ref, as BYOND allows in winset (FS13's cover strip: image='[0x...]')
+            using var located = _refManager.LocateRef(message.ResourcePathOrRef);
+            if (located.TryGetValueAsDreamResource(out var refResource)) {
+                msg.ResourceId = refResource.Id;
+                msg.Success = true;
+            }
         }
 
         message.MsgChannel.SendMessage(msg);
