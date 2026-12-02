@@ -129,17 +129,25 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return CachedTexture?.Texture;
     }
 
+    // The appearance last asked for; a load callback for any other is stale
+    private uint? _wantedAppearanceId;
+
     public void SetAppearance(uint? appearanceId, AtomDirection? parentDir = null, string? parentIconState = null) {
         // End any animations that are currently happening
         // Note that this isn't faithful to the original behavior
         EndAppearanceAnimation(null);
 
+        _wantedAppearanceId = appearanceId;
         if (appearanceId == null) {
             Appearance = null;
             return;
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
+            // Loads can finish out of order: one that is no longer wanted must not replace a newer appearance
+            if (_wantedAppearanceId != appearanceId)
+                return;
+
             if (parentDir != null && appearance.InheritsDirection) {
                 _direction = parentDir.Value;
             } else {

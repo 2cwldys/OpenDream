@@ -58,6 +58,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
     private readonly Dictionary<EntityUid, Flick> _movableFlicks = new();
     private bool _receivedAllAppearancesMsg;
+    private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.appearance");
     private float _refreshVerbRemainingTime = 0.5f;
     private readonly float _refreshVerbPeriod = 0.5f;
 
@@ -114,22 +115,38 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void SetAllAppearances(Dictionary<uint, ImmutableAppearance> appearances) {
+        // Appearances made while the player was joining can arrive (as NewAppearancesEvent, another channel) before
+        // this full list: keep them. Replacing the table dropped them, and every icon waiting on one stayed invisible
+        // until its appearance changed (restored inventory items showed only once clicked).
+        foreach (var (id, received) in _appearances)
+            appearances[id] = received;
+
         _appearances = appearances;
         _receivedAllAppearancesMsg = true;
 
         //need to do this because all overlays can't be resolved until the whole appearance table is populated
         foreach(KeyValuePair<uint, ImmutableAppearance> pair in _appearances) {
-            pair.Value.ResolveOverlays(this);
+            try {
+                pair.Value.ResolveOverlays(this);
+            } catch (KeyNotFoundException) {
+                _sawmill.Warning($"Appearance {pair.Key} names an overlay this client has not received");
+            }
         }
 
         // Callbacks called in another pass to ensure all appearances are initialized first
+        var answered = new List<uint>();
         foreach (var callbackPair in _appearanceLoadCallbacks) {
             if (!_appearances.TryGetValue(callbackPair.Key, out var appearance))
                 continue;
 
             foreach (var callback in callbackPair.Value)
                 callback(appearance);
+            answered.Add(callbackPair.Key);
         }
+
+        // A load is answered once; a later resend of the same id must not replay it over a newer appearance
+        foreach (var id in answered)
+            _appearanceLoadCallbacks.Remove(id);
     }
 
     public void LoadAppearance(uint appearanceId, Action<ImmutableAppearance> loadCallback) {
@@ -160,18 +177,31 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
 
+        // Store the whole batch first, so an appearance can name overlays that come later in the same batch
+        var received = new List<uint>(count);
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);
             uint appearanceId = appearance.MustGetId();
             _appearances[appearanceId] = appearance;
+            received.Add(appearanceId);
+        }
 
-            // If we haven't received the MsgAllAppearances yet, leave this initialization for later
-            if (_receivedAllAppearancesMsg) {
+        // If we haven't received the MsgAllAppearances yet, leave this initialization for later
+        if (!_receivedAllAppearancesMsg)
+            return;
+
+        foreach (var appearanceId in received) {
+            try {
                 _appearances[appearanceId].ResolveOverlays(this);
+            } catch (KeyNotFoundException) {
+                // One appearance naming an overlay this client does not have must not stop the rest of the batch
+                _sawmill.Warning($"Appearance {appearanceId} names an overlay this client has not received");
+            }
+        }
 
-                if (_appearanceLoadCallbacks.TryGetValue(appearanceId, out var callbacks)) {
-                    foreach (var callback in callbacks) callback(_appearances[appearanceId]);
-                }
+        foreach (var appearanceId in received) {
+            if (_appearanceLoadCallbacks.Remove(appearanceId, out var callbacks)) {
+                foreach (var callback in callbacks) callback(_appearances[appearanceId]);
             }
         }
     }
