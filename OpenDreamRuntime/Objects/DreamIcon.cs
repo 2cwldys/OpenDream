@@ -156,6 +156,84 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         return _cachedDMI;
     }
 
+    /// <summary>
+    /// icon.Crop(x1, y1, x2, y2): the icon becomes that rectangle of itself. Pixels count from 1 at the lower
+    /// left and both corners are included; a rectangle that reaches past the icon grows it with transparent
+    /// pixels (getFlatIcon makes room for an overlay this way).
+    /// </summary>
+    public void Crop(int x1, int y1, int x2, int y2) {
+        if (x1 > x2)
+            (x1, x2) = (x2, x1);
+        if (y1 > y2)
+            (y1, y2) = (y2, y1);
+
+        // Everything done to the icon so far, as one row of frames
+        var baked = GenerateDMI();
+        var source = baked.Texture;
+        int oldWidth = baked.DMI.Width, oldHeight = baked.DMI.Height;
+        int newWidth = x2 - x1 + 1, newHeight = y2 - y1 + 1;
+        int frameCount = FrameCount;
+
+        if (frameCount == 0) { // Nothing drawn yet: only the size changes
+            Width = newWidth;
+            Height = newHeight;
+            _cachedDMI = null;
+            return;
+        }
+
+        var sourcePixels = new Rgba32[source.Width * source.Height];
+        source.CopyPixelDataTo(sourcePixels);
+
+        int newSpan = newWidth * frameCount;
+        var pixels = new Rgba32[newSpan * newHeight];
+        for (int row = 0; row < newHeight; row++) {
+            // Rows count from the top of the image, y from the bottom of the icon
+            int sourceRow = oldHeight - (newHeight - row + y1 - 1);
+            if (sourceRow < 0 || sourceRow >= oldHeight)
+                continue;
+
+            for (int frame = 0; frame < frameCount; frame++) {
+                for (int column = 0; column < newWidth; column++) {
+                    int sourceColumn = column + x1 - 1;
+                    if (sourceColumn < 0 || sourceColumn >= oldWidth)
+                        continue;
+
+                    pixels[row * newSpan + frame * newWidth + column] =
+                        sourcePixels[sourceRow * source.Width + frame * oldWidth + sourceColumn];
+                }
+            }
+        }
+
+        ParsedDMIDescription description = new() {Width = newWidth, Height = newHeight};
+        foreach (var (stateName, state) in baked.DMI.States) {
+            ParsedDMIState newState = new(stateName) { Loop = state.Loop, Rewind = state.Rewind };
+
+            foreach (var (direction, frames) in state.Directions) {
+                var newFrames = new ParsedDMIFrame[frames.Length];
+                for (int i = 0; i < frames.Length; i++)
+                    newFrames[i] = new ParsedDMIFrame {X = frames[i].X / oldWidth * newWidth, Y = 0, Delay = frames[i].Delay};
+
+                newState.Directions.Add(direction, newFrames);
+            }
+
+            description.States.Add(stateName, newState);
+        }
+
+        Image<Rgba32> image = Image.LoadPixelData<Rgba32>(pixels, newSpan, newHeight);
+        using var stream = new MemoryStream();
+        image.Metadata.GetPngMetadata().TextData.Add(new PngTextData("Description", description.ExportAsText(), null, null));
+        image.SaveAsPng(stream, PngEncoder);
+        IconResource cropped = resourceManager.CreateIconResource(stream.GetBuffer(), image, description);
+
+        // The icon is now exactly that image: its states again, with nothing left to apply
+        States.Clear();
+        _operations.Clear();
+        Width = newWidth;
+        Height = newHeight;
+        InsertStates(cropped, DreamValue.Null, DreamValue.Null, DreamValue.Null);
+        _cachedDMI = cropped;
+    }
+
     public void ApplyOperation(IDreamIconOperation operation) {
         operation.OnApply(this);
 
