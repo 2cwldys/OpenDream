@@ -40,6 +40,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private PanelContainer _panel = default!;
     private WebViewControl _webView = default!;
 
+    /// <summary>For the interface self-test: runs a script in this control's page.</summary>
+    public void SelfTestRunScript(string script) {
+        _webView.ExecuteJavaScript(script);
+    }
+
     public ControlBrowser(ControlDescriptor controlDescriptor, ControlWindow window)
         : base(controlDescriptor, window) {
         IoCManager.InjectDependencies(this);

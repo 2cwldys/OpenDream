@@ -311,6 +311,56 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return new(screenLoc, false, false, false, false, false, iconPos.X, iconPos.Y, viewport.ControlId);
     }
 
+    /// <summary>
+    /// For the interface self-test: the screen object, or else the entity in view, with this name (case does not
+    /// matter; a name that only starts with it also counts).
+    /// </summary>
+    private ClientObjectReference? FindAtomNamed(string name) {
+        bool Matches(EntityUid uid, bool exact) {
+            if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite) || sprite.Icon.Appearance is not { } appearance)
+                return false;
+
+            return exact
+                ? appearance.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                : appearance.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var screenObjects = _entityManager.System<ClientScreenOverlaySystem>().ScreenObjects;
+        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
+        foreach (var exact in new[] { true, false }) {
+            foreach (var uid in screenObjects) {
+                if (Matches(uid, exact))
+                    return new ClientObjectReference(_entityManager.GetNetEntity(uid));
+            }
+
+            foreach (var uid in _dreamViewOverlay.EntitiesInView) {
+                if (Matches(uid, exact))
+                    return new ClientObjectReference(_entityManager.GetNetEntity(uid));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>For the interface self-test: a left click in the middle of the atom with this name.</summary>
+    public bool SelfTestClick(string name) {
+        if (FindAtomNamed(name) is not { } atom || _dreamInterfaceManager.DefaultMap is not { } map)
+            return false;
+
+        var screenLoc = new ScreenLocation(16, 16, 32);
+        RaiseNetworkEvent(new AtomClickedEvent(atom, new ClickParams(screenLoc, false, false, false, false, false, 16, 16, map.Viewport.ControlId)));
+        return true;
+    }
+
+    /// <summary>For the interface self-test: the mouse comes to rest on the atom with this name.</summary>
+    public bool SelfTestHover(string name) {
+        if (FindAtomNamed(name) is not { } atom || _dreamInterfaceManager.DefaultMap is not { } map)
+            return false;
+
+        RaiseNetworkEvent(new MouseEnteredEvent(atom, CreateClickParams(map.Viewport, Vector2.Zero, new Vector2i(16, 16))));
+        return true;
+    }
+
     private bool HasMouseEventEnabled(ClientObjectReference atomRef, AtomMouseEvents mouseEvent) {
         if (!_appearanceSystem.TryGetAppearance(atomRef, out var appearance))
             return false;

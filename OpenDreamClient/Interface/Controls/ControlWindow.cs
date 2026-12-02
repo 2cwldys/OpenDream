@@ -183,18 +183,25 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// </summary>
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
-        control.AnchorPosition = _canvas.PixelSize;
+        // The size the window is about to have when a winset resized it just before (the OS has not answered yet)
+        var canvasSize = _pendingCanvasSize ?? _canvas.PixelSize;
+        control.AnchorPosition = canvasSize;
 
         // Also update the anchor position for anything with a size of 0
         foreach (var child in ChildControls) {
             if (child.UIElement.SetWidth == 0)
-                child.AnchorPosition = child.AnchorPosition with {X = _canvas.PixelWidth + child.Size.X};
+                child.AnchorPosition = child.AnchorPosition with {X = canvasSize.X + child.Size.X};
             if (child.UIElement.SetHeight == 0)
-                child.AnchorPosition = child.AnchorPosition with {Y = _canvas.PixelHeight + child.Size.Y};
+                child.AnchorPosition = child.AnchorPosition with {Y = canvasSize.Y + child.Size.Y};
         }
 
         UpdateAnchors();
     }
+
+    // The canvas size a size winset is about to give this window, until the OS reports the resize. A control sized
+    // by the same winset ("tgui_say.size=462x30;tgui_say.browser.size=462x30") anchors to it; anchored to the size
+    // the window still had, it came out wider than the window by the difference at the next resize.
+    private Vector2i? _pendingCanvasSize;
 
     private void UpdateWindowAttributes((OSWindow? osWindow, IClydeWindow? clydeWindow) windowRoot) {
         // TODO: this would probably be cleaner if an OSWindow for MainWindow was available.
@@ -238,8 +245,10 @@ public sealed partial class ControlWindow : InterfaceControl {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         }
 
-        if (clydeWindow != null && clydeWindow == _clyde.MainWindow)
+        if (clydeWindow != null && clydeWindow == _clyde.MainWindow) {
             UpdateMainWindowMode();
+            UpdateMainWindowMaximized();
+        }
     }
 
     private bool _madeFullscreen;
@@ -264,6 +273,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
         cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
         _madeFullscreen = fullscreen;
+    }
+
+    private bool _appliedMaximized;
+
+    /// <summary>
+    /// is-maximized with the title bar on: an ordinary maximized window. Applied when the parameter changes, so a
+    /// window the player maximized or restored by hand is left as they put it.
+    /// </summary>
+    private void UpdateMainWindowMaximized() {
+        var maximized = WindowDescriptor.TitleBar.Value && WindowDescriptor.IsMaximized.Value;
+        if (maximized == _appliedMaximized)
+            return;
+
+        _appliedMaximized = maximized;
+        GetClydeWindow()?.SetMaximized(maximized);
     }
 
     public void CreateChildControls() {
@@ -389,6 +413,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private void CanvasOnResized() {
+        _pendingCanvasSize = null;
         UpdateAnchors();
     }
 
@@ -445,7 +470,15 @@ public sealed partial class ControlWindow : InterfaceControl {
                     var uiScale = _myWindow.osWindow.UIScale;
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)(size.Y * uiScale);
+                    var sizeNow = _myWindow.osWindow.ClydeWindow.Size;
+                    _pendingCanvasSize = size.Vector != sizeNow ? _canvas.PixelSize + (size.Vector - sizeNow) : null;
                     _myWindow.osWindow.ClydeWindow.Size = size.Vector;
+                } else if (manualWinset && WindowDescriptor.IsDefault.Value && GetClydeWindow() is { } mainWindow) {
+                    // The game window itself, resized by a winset (the skin's own size is BYOND's first-run size:
+                    // the window keeps the size the engine opened it with)
+                    var size = new DMFPropertySize(value);
+                    if (size.X > 0 && size.Y > 0)
+                        mainWindow.Size = size.Vector;
                 }
 
                 return;

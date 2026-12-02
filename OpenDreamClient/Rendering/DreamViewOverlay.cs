@@ -75,6 +75,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
     public readonly HashSet<EntityUid> EntitiesInView = new();
 
+    /// <summary>The eye and what the last frame had in view, as text (for the interface self-test).</summary>
+    public string LastViewSummary = "nothing drawn yet";
+
     /// <summary>The entities of the last frame that the eye could see (in view(), not just on screen).</summary>
     public readonly HashSet<EntityUid> EntitiesSeen = new();
 
@@ -220,6 +223,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, eyeCoords);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis);
+
+        // For the interface self-test's state line
+        var visibleTiles = 0;
+        foreach (var tile in tiles) {
+            if (tile?.IsVisible is true)
+                visibleTiles++;
+        }
+
+        LastViewSummary = $"eye={eye} parent={eyeTransform.ParentUid} grid={gridUid} map={eyeCoords.MapId} at={eyeCoords.Position.X:F1},{eyeCoords.Position.Y:F1} " +
+                          $"sight={sight} see_invisible={seeVis} tiles-visible={visibleTiles}/{tiles.Length} in-view={EntitiesInView.Count} seen={EntitiesSeen.Count}";
 
         RefreshRenderTargets(args.WorldHandle, viewportSize);
 

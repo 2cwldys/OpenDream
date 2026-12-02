@@ -418,8 +418,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    // The prompts on screen, newest last (the self-test answers them)
+    private readonly List<PromptWindow> _openPrompts = new();
+
     private void ShowPrompt(PromptWindow prompt) {
         prompt.Owner = _clyde.MainWindow;
+        _openPrompts.Add(prompt);
+        prompt.Closed += () => _openPrompts.Remove(prompt);
         prompt.Show();
     }
 
@@ -427,6 +432,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (DefaultMap != null)
             DefaultMap.Viewport.Eye = _eyeManager.CurrentEye;
 
+        _savedParams?.FrameUpdate(this, frameEventArgs.DeltaSeconds);
         RunSelfTest(frameEventArgs.DeltaSeconds);
     }
 
@@ -465,6 +471,92 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     _selfTestSawmill.Info("quit");
                     _gameController.Shutdown("self-test finished");
                     break;
+                case not null when step.StartsWith("nop"):
+                    break; // only waits
+                case "maptext": {
+                    // Every maptext the client has, and how it is read
+                    var renderer = new OpenDreamClient.Rendering.MapTextRenderer(IoCManager.Resolve<Robust.Client.ResourceManagement.IResourceCache>(),
+                        IoCManager.Resolve<Robust.Client.UserInterface.RichText.MarkupTagManager>());
+                    var sprites = IoCManager.Resolve<IEntityManager>().EntityQueryEnumerator<OpenDreamClient.Rendering.DMISpriteComponent>();
+                    var count = 0;
+                    while (sprites.MoveNext(out var sprite)) {
+                        var text = sprite.Icon.Appearance?.Maptext;
+                        if (string.IsNullOrEmpty(text))
+                            continue;
+
+                        count++;
+                        _selfTestSawmill.Info("maptext text: " + text.Replace("{", "(").Replace("}", ")"));
+                        _selfTestSawmill.Info("maptext read:" + renderer.Describe(text).Replace("{", "(").Replace("}", ")"));
+                    }
+
+                    _selfTestSawmill.Info($"maptext: {count} sprites with text; map font family={OpenDreamClient.Interface.Html.MaptextFonts.DefaultFamily ?? "none"}" +
+                                          $" size={OpenDreamClient.Interface.Html.MaptextFonts.DefaultSize?.ToString() ?? "none"}");
+                    break;
+                }
+                case not null when step.StartsWith("shot "):
+                    // The runner outside takes the picture when it reads this line
+                    _selfTestSawmill.Info($"shot {step[5..].Trim()}");
+                    break;
+                case not null when step.StartsWith("click "): {
+                    var done = _entitySystemManager.GetEntitySystem<OpenDreamClient.Input.MouseInputSystem>().SelfTestClick(step[6..].Trim());
+                    _selfTestSawmill.Info($"click {step[6..].Trim()}: {(done ? "sent" : "NOT FOUND")}");
+                    break;
+                }
+                case not null when step.StartsWith("hover "): {
+                    var done = _entitySystemManager.GetEntitySystem<OpenDreamClient.Input.MouseInputSystem>().SelfTestHover(step[6..].Trim());
+                    _selfTestSawmill.Info($"hover {step[6..].Trim()}: {(done ? "sent" : "NOT FOUND")}");
+                    break;
+                }
+                case not null when step.StartsWith("alert "): {
+                    var done = _openPrompts.Count > 0 && _openPrompts[^1].SelfTestPress(step[6..].Trim());
+                    _selfTestSawmill.Info($"alert {step[6..].Trim()}: {(done ? "pressed" : $"NO SUCH BUTTON ({_openPrompts.Count} prompts open)")}");
+                    break;
+                }
+                case not null when step.StartsWith("tguiclick "): {
+                    // Clicks the first button-like element with exactly this text, in every page that has one
+                    var text = step[10..].Trim().Replace("\\", "\\\\").Replace("'", "\\'");
+                    var script = "(function(){var t='" + text + "';var all=document.querySelectorAll('.Button,button,a,[role=button]');" +
+                                 "for(var i=0;i<all.length;i++){if((all[i].textContent||'').trim()===t){all[i].click();return;}}})();";
+                    var pages = 0;
+                    foreach (var window in Windows.Values) {
+                        foreach (var control in window.ChildControls) {
+                            if (control is ControlBrowser browser) {
+                                browser.SelfTestRunScript(script);
+                                pages++;
+                            }
+                        }
+                    }
+
+                    _selfTestSawmill.Info($"tguiclick {step[10..].Trim()}: asked {pages} pages");
+                    break;
+                }
+                case not null when step.StartsWith("tguitype ") || step.StartsWith("tguijs "): {
+                    // tguitype: the text goes into the first text field, the way typing does (the field's own value
+                    // setter, then an input event the page's framework hears)
+                    string script;
+                    if (step.StartsWith("tguijs ")) {
+                        script = step[7..];
+                    } else {
+                        var typed = step[9..].Replace("\\", "\\\\").Replace("'", "\\'");
+                        script = "(function(){var el=document.querySelector('input[type=text],input:not([type]),textarea');if(!el)return;" +
+                                 "var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;" +
+                                 "Object.getOwnPropertyDescriptor(proto,'value').set.call(el,'" + typed + "');" +
+                                 "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})();";
+                    }
+
+                    var pages = 0;
+                    foreach (var window in Windows.Values) {
+                        foreach (var control in window.ChildControls) {
+                            if (control is ControlBrowser browser) {
+                                browser.SelfTestRunScript(script);
+                                pages++;
+                            }
+                        }
+                    }
+
+                    _selfTestSawmill.Info($"{step.Split(' ')[0]}: asked {pages} pages");
+                    break;
+                }
                 default:
                     _selfTestSawmill.Info($"run: {step}");
                     RunCommand(step);
@@ -505,6 +597,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             + $" map.size={Get("mapwindow.map", "size")} map.zoom={Get("mapwindow.map", "zoom")}"
             + $" map.zoom-mode={Get("mapwindow.map", "zoom-mode")} map.letterbox={Get("mapwindow.map", "letterbox")}"
             + $" map.drawn-scale={DefaultMap?.Viewport.DrawnScale.ToString("F3", CultureInfo.InvariantCulture) ?? "none"}");
+        _selfTestSawmill.Info("view: " + IoCManager.Resolve<Robust.Client.Graphics.IOverlayManager>().GetOverlay<OpenDreamClient.Rendering.DreamViewOverlay>().LastViewSummary);
 
         // Every real window that is showing: its frame and place (tgui windows are popups made by browse())
         foreach (var (id, window) in Windows) {
@@ -731,6 +824,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         } else {
                             args.Add(result);
                         }
+                    }
+
+                    // BYOND gives the rest of the line to a last argument that is text: "say Hello there" needs no quotes
+                    if (verbInfo.Arguments.Length > 0 && args.Count > verbInfo.Arguments.Length &&
+                        verbInfo.Arguments[^1].Types is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
+                        var last = verbInfo.Arguments.Length - 1;
+                        var rest = string.Join(' ', args.Skip(last));
+                        args.RemoveRange(last, args.Count - last);
+                        args.Add(rest);
                     }
 
                     if (args.Count != verbInfo.Arguments.Length) {
@@ -1156,7 +1258,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (DefaultWindow.GetClydeWindow() is { } clydeWindow) {
             ClydeWindowIdToControl.Add(clydeWindow.Id, DefaultWindow);
         }
+
+        // What the skin's saved-params kept from the last session (window size and maximized, splitter, zoom mode)
+        _savedParams ??= new InterfaceSavedParams(_resourceManager, _clyde, _sawmill);
+        var selfTest = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>().GetCVar(InterfaceSelfTestCVars.SelfTest);
+        try {
+            _savedParams.Load(this, string.IsNullOrEmpty(selfTest) ? "" : "_selftest");
+        } catch (Exception e) {
+            // Remembered window settings are a convenience: the skin still loads without them
+            _sawmill.Warning($"saved-params: not applied: {e.Message}");
+        }
     }
+
+    private InterfaceSavedParams? _savedParams;
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
         if (ClydeWindowIdToControl.TryGetValue(args.Window.Id, out var controlWindow)) {

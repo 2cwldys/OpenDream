@@ -51,7 +51,23 @@ public abstract class PromptWindow : OSWindow {
         AddChild(dockPanel);
     }
 
+    private readonly List<string> _buttonTexts = new();
+
+    /// <summary>For the interface self-test: presses the button with this text. False when there is none.</summary>
+    public bool SelfTestPress(string text) {
+        foreach (var buttonText in _buttonTexts) {
+            if (!buttonText.Equals(text, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            ButtonClicked(buttonText);
+            return true;
+        }
+
+        return false;
+    }
+
     protected void CreateButton(string text, bool isDefault) {
+        _buttonTexts.Add(text);
         Button button = new Button() {
             Margin = new Thickness(15, 0, 0, 0),
             Children = { new Label { Text = text, Margin = new Thickness(5, 2, 5, 2) } }
