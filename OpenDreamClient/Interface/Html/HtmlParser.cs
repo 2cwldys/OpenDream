@@ -169,10 +169,24 @@ public static class HtmlParser {
                             case "ensp": currentText.Append(" "); break;
                             case "emsp": currentText.Append(" "); break;
                             case "thinsp": currentText.Append(" "); break;
+                            case "ndash": currentText.Append("–"); break;
+                            case "mdash": currentText.Append("—"); break;
+                            case "lsquo": currentText.Append("‘"); break;
+                            case "rsquo": currentText.Append("’"); break;
+                            case "ldquo": currentText.Append("“"); break;
+                            case "rdquo": currentText.Append("”"); break;
+                            case "hellip": currentText.Append("…"); break;
+                            case "bull": currentText.Append("•"); break;
+                            case "middot": currentText.Append("·"); break;
+                            case "deg": currentText.Append("°"); break;
+                            case "times": currentText.Append("×"); break;
+                            case "copy": currentText.Append("©"); break;
+                            case "reg": currentText.Append("®"); break;
+                            case "trade": currentText.Append("™"); break;
+                            case "shy": currentText.Append("­"); break;
                             default:
-                                // Every other named HTML entity; one nobody knows stays as written
-                                var decoded = System.Net.WebUtility.HtmlDecode("&" + insideEntity + ";");
-                                currentText.Append(decoded);
+                                // One nobody knows stays as written
+                                currentText.Append("&" + insideEntity + ";");
                                 break;
                         }
                     }

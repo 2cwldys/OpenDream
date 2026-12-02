@@ -66,7 +66,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             snapshot[color] = new MouseMapHit(data.ClickUid, data.Position, data.IsScreen);
 
         _mouseMapRenderTarget.CopyPixelsToMemory<SixLabors.ImageSharp.PixelFormats.Rgba32>(image => {
-            var pixel = image[0, 0];
+            // (Robust's span helper: the content sandbox does not allow ImageSharp's pixel indexer)
+            var pixel = Robust.Client.Utility.ImageSharpExt.GetPixelSpan(image)[0];
             var color = new Color(pixel.R, pixel.G, pixel.B, pixel.A);
             request.Callback(snapshot.TryGetValue(color, out var hit) ? hit : null);
         }, UIBox2i.FromDimensions(request.Pixel, Vector2i.One));
