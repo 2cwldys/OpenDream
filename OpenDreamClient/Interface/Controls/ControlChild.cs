@@ -43,6 +43,13 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
             PatchMarginRight = 1,
             PatchMarginBottom = 1
         };
+
+        // Lay the two sides out now, not at the next frame: a game that sets the splitter and then wingets a side's
+        // size (FS13's fit_viewport sizes the map to its aspect ratio this way) must get the new size, as in BYOND.
+        if (_splitter.IsInsideTree && _splitter.Size.X > 0 && _splitter.Size.Y > 0) {
+            _splitter.Measure(_splitter.Size);
+            _splitter.Arrange(UIBox2.FromDimensions(_splitter.Position, _splitter.Size));
+        }
     }
 
     public override void Shutdown() {
