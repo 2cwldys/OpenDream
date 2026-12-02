@@ -28,7 +28,7 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(texture.Size, Vector2.Zero));
 
             var message = new FormattedMessage();
-            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
+            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext, keepIcons: true), message);
 
             var (_, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var baseFont = HtmlStyleTag.MapDefaultFont() ?? _defaultFont;
@@ -49,9 +49,31 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             var x = 0f;
             var lineStarted = false;
             HtmlStyleTag.ResetOutline();
+            var icons = new Dictionary<int, DreamIcon>(); // glyph index -> the icon drawn there
 
             foreach (var node in message) {
                 TrackAlignment(node, alignStack);
+
+                // An icon is one glyph as wide as the icon
+                if (node.Name == "icon" && !node.Closing && node.Value.LongValue is { } appearanceId) {
+                    var icon = GetInlineIcon((uint)appearanceId);
+                    var iconWidth = icon.DMI?.IconSize.X ?? 0;
+                    if (iconWidth > 0) {
+                        if (!lineStarted) {
+                            lineAligns[line] = alignStack.TryPeek(out var iconAlign) ? iconAlign.Align : TextAlign.Left;
+                            lineStarted = true;
+                        }
+
+                        icons[glyphs.Count] = icon;
+                        glyphs.Add((new Rune(IconRune), context.Font.TryPeek(out var iconFont) ? iconFont : _defaultFont,
+                            Color.White, x, line, null, null));
+                        x += iconWidth;
+                        lineWidths[line] = x;
+                    }
+
+                    continue;
+                }
+
                 var text = ProcessNode(node, context);
                 if (!context.Color.TryPeek(out var color))
                     color = _defaultColor;
@@ -137,9 +159,46 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                 }
             }
 
-            foreach (var glyph in glyphs)
+            for (var i = 0; i < glyphs.Count; i++) {
+                var glyph = glyphs[i];
+                if (icons.TryGetValue(i, out var icon)) {
+                    DrawInlineIcon(handle, icon, GlyphPosition(glyph));
+                    continue;
+                }
+
                 glyph.Font.DrawChar(handle, glyph.Rune, GlyphPosition(glyph), Scale, glyph.Color);
+            }
         }, Color.Transparent);
+    }
+
+    // Stands in for an icon among the glyphs; no font draws it
+    private const int IconRune = 0xFFFC;
+
+    // One icon per appearance, kept so its DMI is loaded by the next message that shows it
+    private readonly Dictionary<uint, DreamIcon> _inlineIcons = new();
+    private DreamViewOverlay? _viewOverlay;
+
+    private DreamIcon GetInlineIcon(uint appearanceId) {
+        if (_inlineIcons.TryGetValue(appearanceId, out var icon))
+            return icon;
+
+        var entitySystems = IoCManager.Resolve<IEntitySystemManager>();
+        icon = new DreamIcon(entitySystems.GetEntitySystem<DMISpriteSystem>().RenderTargetPool,
+            IoCManager.Resolve<OpenDreamClient.Interface.IDreamInterfaceManager>(),
+            IoCManager.Resolve<Robust.Shared.Timing.IGameTiming>(), IoCManager.Resolve<IClyde>(),
+            entitySystems.GetEntitySystem<ClientAppearanceSystem>(), appearanceId);
+        _inlineIcons[appearanceId] = icon;
+        return icon;
+    }
+
+    /// <summary>Draws an icon sitting on the text line at a glyph's position.</summary>
+    private void DrawInlineIcon(DrawingHandleWorld handle, DreamIcon icon, Vector2 position) {
+        _viewOverlay ??= IoCManager.Resolve<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+        var texture = icon.GetTexture(_viewOverlay, handle, new RendererMetaData { MainIcon = icon }, null, null);
+        if (texture == null)
+            return;
+
+        handle.DrawTextureRect(texture, Box2.FromDimensions(position, texture.Size));
     }
 
     private enum TextAlign { Left, Center, Right }

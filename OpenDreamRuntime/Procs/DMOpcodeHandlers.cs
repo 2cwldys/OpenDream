@@ -605,8 +605,9 @@ namespace OpenDreamRuntime.Procs {
                         postPrefix = formatType;
                         continue;
                     case FormatSuffix.Icon:
+                        // \icon of an atom or an /image (FS13's overhead emotes use an image)
                         var iconValue = interps[nextInterpIndex];
-                        if (!iconValue.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+                        if (!iconValue.TryGetValueAsDreamObject<DreamObject>(out var atom) || atom is not (DreamObjectAtom or DreamObjectImage))
                             continue;
                         if (!state.Proc.AtomManager.TryGetAppearance(atom, out var appearance))
                             continue;
