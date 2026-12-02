@@ -187,7 +187,15 @@ internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, int
 internal sealed class WorldContentsEnumerator(AtomManager atomManager, TreeEntry? filterType) : IDreamValueEnumerator {
     private readonly IEnumerator<DreamObjectAtom> _enumerator = atomManager.EnumerateAtoms(filterType).GetEnumerator();
 
+    // Which proc walks the whole world, and how far: a "for(x in world)" is the costliest loop a game can write
+    private static readonly ISawmill Sawmill = Logger.GetSawmill("opendream.worldloop");
+    private readonly long _started = System.Diagnostics.Stopwatch.GetTimestamp();
+    private string? _proc;
+    private int _yielded;
+
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
+        _proc ??= state.Proc.ToString();
+        _yielded++;
         bool success = _enumerator.MoveNext();
 
         // Assign regardless of success
@@ -198,5 +206,8 @@ internal sealed class WorldContentsEnumerator(AtomManager atomManager, TreeEntry
 
     public void Dispose() {
         _enumerator.Dispose();
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_started);
+        if (elapsed.TotalMilliseconds >= 50)
+            Sawmill.Debug($"for(in world{(filterType == null ? "" : " as " + filterType.Path)}) in {_proc}: {_yielded} atoms, {elapsed.TotalMilliseconds:F0} ms from start to end");
     }
 }

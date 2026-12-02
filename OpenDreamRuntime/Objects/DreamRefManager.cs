@@ -35,15 +35,22 @@ public sealed partial class DreamRefManager {
         private readonly List<DreamObject?> _values = new();
         private readonly Queue<int> _emptySlots = new();
 
+        // Each slot's type index beside the objects (NoType for an empty slot): a typed scan reads only this
+        private readonly List<uint> _typeIndices = new();
+        private const uint NoType = uint.MaxValue;
+
         public int Add(DreamObject value) {
             // We intentionally do not IncRef() here! This is a weak reference.
 
+            var typeIndex = value.ObjectDefinition?.TreeEntry.TreeIndex ?? NoType;
             if (_emptySlots.TryDequeue(out var refId)) {
                 _values[refId] = value;
+                _typeIndices[refId] = typeIndex;
                 return refId;
             }
 
             _values.Add(value);
+            _typeIndices.Add(typeIndex);
             return _values.Count - 1;
         }
 
@@ -58,7 +65,24 @@ public sealed partial class DreamRefManager {
                 return;
 
             _values[refId] = null;
+            _typeIndices[refId] = NoType;
             _emptySlots.Enqueue(refId);
+        }
+
+        /// <summary>The objects of a type or its subtypes, in the same order as <see cref="Enumerate"/>.</summary>
+        public IEnumerable<DreamObject> EnumerateOfType(TreeEntry type) {
+            uint first = type.TreeIndex, span = type.ChildCount;
+
+            // Not a foreach, and the count is read every time: the world can change while it is walked
+            for (var i = 0; i < _typeIndices.Count; i++) {
+                // Unsigned underflow is wanted here, as in TreeEntry.IsSubtypeOf
+                if (_typeIndices[i] - first > span)
+                    continue;
+
+                var value = _values[i];
+                if (value is not null)
+                    yield return value;
+            }
         }
 
         public IEnumerable<DreamObject> Enumerate() {
@@ -319,6 +343,11 @@ public sealed partial class DreamRefManager {
         var bucket = _buckets[refType];
 
         return bucket.Enumerate();
+    }
+
+    /// <summary>The objects of one kind that are of a type or its subtypes, in the order of <see cref="EnumerateType(RefType)"/>.</summary>
+    public IEnumerable<DreamObject> EnumerateType(RefType refType, TreeEntry type) {
+        return _buckets[refType].EnumerateOfType(type);
     }
 
     /// <summary>

@@ -6,8 +6,12 @@ using Robust.Shared.Map;
 namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectImage : DreamObject {
+    // The entity that carries this image to clients; made by EnsureEntity() when first needed
     public EntityUid Entity = EntityUid.Invalid;
-    public readonly DMISpriteComponent? SpriteComponent;
+    public DMISpriteComponent? SpriteComponent;
+
+    /// <summary>The image's appearance (not for /mutable_appearance, which keeps a mutable one).</summary>
+    public ImmutableAppearance? Appearance;
     private DreamObject? _loc;
     private DreamList _overlays;
     private DreamList _underlays;
@@ -41,8 +45,6 @@ public sealed class DreamObjectImage : DreamObject {
             _visContents = new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
             _filters = new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
             IsMutableAppearance = false;
-            Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace)); //spawning an entity in nullspace means it never actually gets sent to any clients until it's placed on the map, or it gets a PVS override
-            SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
         }
 
         AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
@@ -286,19 +288,36 @@ public sealed class DreamObjectImage : DreamObject {
         return _loc;
     }
 
+    /// <summary>
+    /// Creates the entity that carries this image to clients, the first time it is needed (client.images,
+    /// animate()). An image used only as an overlay or underlay never gets one.
+    /// </summary>
+    public void EnsureEntity() {
+        if (IsMutableAppearance || Entity != EntityUid.Invalid || Deleted)
+            return;
+
+        // An entity in nullspace is never sent to a client until it gets a PVS override (client.images adds one)
+        Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
+        AtomManager.MirrorImageAppearance(this);
+    }
+
     protected override void HandleDeletion() {
         // A deleted image leaves every client's images, as in BYOND. It used to stay listed on the server and the
         // client: games that replace images often (a vision cone on every step) piled up dead entries that the
         // client walked for every sprite, every frame.
-        var self = new DreamValue(this);
-        foreach (var connection in DreamManager.Connections) {
-            if (connection.Client is { } client && client.Images.ContainsKey(self))
-                client.Images.Remove(self);
-        }
-
+        // (Only an image that was given an entity can be in a client's images.)
         if (Entity != EntityUid.Invalid) {
+            var self = new DreamValue(this);
+            foreach (var connection in DreamManager.Connections) {
+                if (connection.Client is { } client && client.Images.ContainsKey(self))
+                    client.Images.Remove(self);
+            }
+
             EntityManager.DeleteEntity(Entity);
         }
+
+        Appearance = null;
 
         MutableAppearance?.Dispose();
         _overlays.DecRef();

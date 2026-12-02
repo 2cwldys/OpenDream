@@ -21,6 +21,7 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
             turfCoords = new Vector3(turf.X, turf.Y, turf.Z);
 
         NetEntity ent = GetNetEntity(locEntity);
+        imageObject.EnsureEntity(); // shown to a client: it needs its entity now
         EntityUid imageObjectEntity = imageObject.Entity;
         NetEntity imageObjectNetEntity = GetNetEntity(imageObjectEntity);
         if (imageObjectEntity != EntityUid.Invalid)
@@ -31,6 +32,8 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
     public void RemoveImageObject(DreamConnection connection, DreamObjectImage imageObject) {
         if (connection.Session == null || imageObject.GetAttachedLoc() is not { } loc)
             return;
+        if (imageObject.Entity == EntityUid.Invalid)
+            return; // never shown to anyone
 
         EntityUid locEntity = EntityUid.Invalid;
         Vector3 turfCoords = Vector3.Zero;

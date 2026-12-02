@@ -79,30 +79,39 @@ public sealed partial class AtomManager {
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
-        if (filterType?.IsSubtypeOf(_objectTree.Mob) != false) {
-            foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
-                if ((filterType == null || mob.IsSubtypeOf(filterType)) && ((DreamObjectMob)mob).Loc != null)
+        // With a type, the reference manager tests its array of type indices and hands back only the matches (a typed
+        // loop over the world used to read every object to test it); the order is the same either way.
+        IEnumerable<DreamObject> Objects(RefType kind) =>
+            filterType == null ? _refManager.EnumerateType(kind) : _refManager.EnumerateType(kind, filterType);
+
+        // A type is asked of a bucket when it could hold it: the type is that kind, or an ancestor of it (/atom/movable
+        // covers mobs too)
+        bool Wanted(TreeEntry kind) => filterType == null || filterType.IsSubtypeOf(kind) || kind.IsSubtypeOf(filterType);
+
+        if (Wanted(_objectTree.Mob)) {
+            foreach (var mob in Objects(RefType.DreamObjectMob)) {
+                if (!mob.Deleted && ((DreamObjectMob)mob).Loc != null)
                     yield return (DreamObjectMob)mob;
             }
         }
 
-        if (filterType?.IsSubtypeOf(_objectTree.Movable) != false) {
-            foreach (var movable in _refManager.EnumerateType(RefType.DreamObjectMovable)) {
-                if ((filterType == null || movable.IsSubtypeOf(filterType)) && ((DreamObjectMovable)movable).Loc != null)
+        if (Wanted(_objectTree.Movable)) {
+            foreach (var movable in Objects(RefType.DreamObjectMovable)) {
+                if (!movable.Deleted && ((DreamObjectMovable)movable).Loc != null)
                     yield return (DreamObjectMovable)movable;
             }
         }
 
-        if (filterType?.IsSubtypeOf(_objectTree.Area) != false) {
-            foreach (var area in _refManager.EnumerateType(RefType.DreamObjectArea)) {
-                if (filterType == null || area.IsSubtypeOf(filterType))
+        if (Wanted(_objectTree.Area)) {
+            foreach (var area in Objects(RefType.DreamObjectArea)) {
+                if (!area.Deleted)
                     yield return (DreamObjectArea)area;
             }
         }
 
-        if (filterType?.IsSubtypeOf(_objectTree.Turf) != false) {
-            foreach (var turf in _refManager.EnumerateType(RefType.DreamObjectTurf)) {
-                if (filterType == null || turf.IsSubtypeOf(filterType))
+        if (Wanted(_objectTree.Turf)) {
+            foreach (var turf in Objects(RefType.DreamObjectTurf)) {
+                if (!turf.Deleted)
                     yield return (DreamObjectTurf)turf;
             }
         }
@@ -493,7 +502,7 @@ public sealed partial class AtomManager {
             DreamObjectArea area => area.Appearance,
             DreamObjectTurf turf => turf.Appearance ?? RepairTurfAppearance(turf),
             DreamObjectMovable movable => movable.SpriteComponent.Appearance!,
-            DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.SpriteComponent!.Appearance!,
+            DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.Appearance!,
             _ => throw new Exception($"Cannot get appearance of {atom}")
         };
     }
@@ -532,7 +541,7 @@ public sealed partial class AtomManager {
             DreamObjectMovable { SpriteComponent.Appearance: { } movableAppearance } => movableAppearance,
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false)
-                : image.SpriteComponent?.Appearance,
+                : image.Appearance,
             _ => null
         };
 
@@ -546,12 +555,24 @@ public sealed partial class AtomManager {
         SetAtomAppearance(atom, appearance);
     }
 
+    /// <summary>Gives an image's entity (if it has one) the image's current appearance.</summary>
+    public void MirrorImageAppearance(DreamObjectImage image) {
+        if (image.Entity == EntityUid.Invalid || image.SpriteComponent == null || image.Appearance == null)
+            return;
+
+        DMISpriteSystem?.SetSpriteAppearance(new(image.Entity, image.SpriteComponent), image.Appearance);
+    }
+
     public void SetAtomAppearance(DreamObject atom, MutableAppearance appearance) {
         if (atom is DreamObjectImage image) {
-            if(image.IsMutableAppearance)
+            if(image.IsMutableAppearance) {
                 image.MutableAppearance = MutableAppearance.GetCopy(appearance); //this needs to be a copy
-            else
-                DMISpriteSystem?.SetSpriteAppearance(new(image.Entity, image.SpriteComponent!), appearance);
+            } else {
+                // The appearance lives on the image; its entity, when it has one, shows the same
+                image.Appearance = new ImmutableAppearance(appearance, AppearanceSystem);
+                MirrorImageAppearance(image);
+            }
+
             return;
         }
 
@@ -587,6 +608,7 @@ public sealed partial class AtomManager {
                 ? movableAppearance.ToMutable()
                 : MutableAppearance.GetCopy(GetAppearanceFromDefinition(atom.ObjectDefinition));
         } else if (atom is DreamObjectImage { IsMutableAppearance: false } image) {
+            image.EnsureEntity(); // an animation is sent to clients by entity
             targetEntity = image.Entity;
             targetComponent = image.SpriteComponent;
             appearance = MustGetAppearance(atom).ToMutable();

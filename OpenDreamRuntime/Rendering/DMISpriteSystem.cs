@@ -26,6 +26,11 @@ public sealed partial class DMISpriteSystem : EntitySystem {
             Dirty(ent, component);
     }
 
+    public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance) {
+        ent.Comp.Appearance = appearance;
+        Dirty(ent, ent.Comp);
+    }
+
     public void SetSpriteScreenLocation(Entity<DMISpriteComponent> ent, ScreenLocation? screenLocation) {
         DMISpriteComponent component = ent.Comp;
         component.ScreenLocation = screenLocation;
