@@ -19,6 +19,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private Robust.Shared.Timing.IGameTiming _gameTiming = default!;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
 
     private readonly List<Glide> _currentGlides = new();
@@ -59,7 +60,7 @@ public sealed partial class AtomGlideSystem : EntitySystem {
 
             var currentPos = glide.Transform.LocalPosition;
             var newPos = currentPos;
-            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glide.Sprite.Icon.Appearance.GlideSize);
+            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glide.Sprite.Icon.Appearance.GlideSize, _gameTiming.TickRate);
             var movement = movementSpeed * frameTime;
 
             // Move X towards the end position at a constant speed
@@ -137,12 +138,13 @@ public sealed partial class AtomGlideSystem : EntitySystem {
         _ignoreMoveEvent = false;
     }
 
-    private static float CalculateMovementSpeed(int iconSize, float glideSize) {
+    /// <summary>Tiles per second: glide_size is pixels per server tick, at the server's own tick rate.</summary>
+    private static float CalculateMovementSpeed(int iconSize, float glideSize, ushort tickRate) {
         if (glideSize == 0)
             glideSize = 4; // TODO: 0 gives us "automated control" over this value, not just setting it to 4
 
-        // Assume a 20 TPS server
-        // TODO: Support other TPS
-        return glideSize / iconSize * 20f;
+        // The server's tick rate (world.fps; FS13 runs about 30), not a fixed 20: at 20 a glide fell behind the
+        // movement it shows, and every step snapped forward.
+        return glideSize / iconSize * Math.Max((int)tickRate, 1);
     }
 }

@@ -34,14 +34,16 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.world");
 
+    // Through the replicated net.tickrate setting (which sets the server's tick rate), so clients know it too:
+    // they glide movement at glide_size pixels per server tick.
     private double TickLag {
         get => _gameTiming.TickPeriod.TotalMilliseconds / 100;
-        set => _gameTiming.TickRate = (byte)(1000 / (value * 100));
+        set => _cfg.SetCVar(CVars.NetTickrate, (int)(byte)(1000 / (value * 100)));
     }
 
     private int Fps {
         get => _gameTiming.TickRate;
-        set => _gameTiming.TickRate = (byte)value;
+        set => _cfg.SetCVar(CVars.NetTickrate, (int)(byte)value);
     }
 
     /// <summary> Determines whether we try to show IPv6 or IPv4 to the user during .address and .internet_address queries.</summary>
