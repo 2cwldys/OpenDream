@@ -217,6 +217,12 @@ public class HtmlStyleTag : IMarkupTagHandler {
         return MaptextFonts.TryGetFont(family, size, out _) ? MakeFont(size, false, false, family) : null;
     }
 
+    /// <summary>A font as text: its kind and the size, face and family it was made for (for the interface self-test).</summary>
+    public static string DescribeFont(Font font) =>
+        FontStyles.TryGetValue(font, out var known)
+            ? $"{font.GetType().Name}(family={known.Family ?? "none"} size={known.Size} bold={known.Bold} italic={known.Italic})"
+            : $"{font.GetType().Name}(not made here)";
+
     private static Font MakeFont(int size, bool bold, bool italic, string? family) {
         size = Math.Max(size, 1);
 

@@ -126,22 +126,15 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                 return new Vector2(offset + glyph.X, top - glyph.Line * lineHeight) + mod;
             }
 
-            // text-shadow: a soft glow behind everything, the glyph drawn faintly at every offset within the blur radius,
-            // fading towards the edge (BYOND blurs the shadow; this approximates it within the maptext box).
+            // text-shadow: the text blurred behind itself, each glyph drawn at the offsets of a blur kernel whose
+            // weights add up to one. A wide blur is a faint haze around letters that stay readable, not a solid halo.
             foreach (var glyph in glyphs) {
                 if (glyph.Glow is not { } glow)
                     continue;
                 var position = GlyphPosition(glyph) + new Vector2(glow.Offset.X, -glow.Offset.Y);
-                var radius = (int)Math.Clamp(MathF.Round(glow.Blur / 3f), 1f, 4f);
-                for (var dx = -radius; dx <= radius; dx++) {
-                    for (var dy = -radius; dy <= radius; dy++) {
-                        var distance = MathF.Sqrt(dx * dx + dy * dy);
-                        if (distance > radius + 0.5f)
-                            continue;
-                        var strength = 0.35f * (1f - distance / (radius + 1f));
-                        glyph.Font.DrawChar(handle, glyph.Rune, position + new Vector2(dx, dy), Scale,
-                            glow.Color.WithAlpha(glow.Color.A * strength));
-                    }
+                foreach (var (offset, weight) in GlowKernel(glow.Blur)) {
+                    glyph.Font.DrawChar(handle, glyph.Rune, position + offset, Scale,
+                        glow.Color.WithAlpha(glow.Color.A * weight));
                 }
             }
 
@@ -169,6 +162,75 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                 glyph.Font.DrawChar(handle, glyph.Rune, GlyphPosition(glyph), Scale, glyph.Color);
             }
         }, Color.Transparent);
+    }
+
+    /// <summary>
+    /// How a maptext string is read: its elements, whether each has a handler, and the font and colour its text
+    /// gets (for the interface self-test).
+    /// </summary>
+    public string Describe(string maptext) {
+        var message = new FormattedMessage();
+        HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext, keepIcons: true), message);
+
+        var context = new MarkupDrawingContext();
+        context.Color.Push(_defaultColor);
+        context.Font.Push(HtmlStyleTag.MapDefaultFont() ?? _defaultFont);
+        HtmlStyleTag.ResetOutline();
+
+        var result = new StringBuilder();
+        foreach (var node in message) {
+            if (node.Name == null) {
+                var color = context.Color.TryPeek(out var currentColor) ? currentColor : _defaultColor;
+                var font = context.Font.TryPeek(out var currentFont) ? currentFont : _defaultFont;
+                result.Append($" text({(node.Value.StringValue ?? "").Length} chars) font={HtmlStyleTag.DescribeFont(font)} color={color.ToHex()}" +
+                              $" glow={(HtmlStyleTag.CurrentGlow != null ? "yes" : "no")} outline={(HtmlStyleTag.CurrentOutline != null ? "yes" : "no")}");
+                continue;
+            }
+
+            var known = tagManager.TryGetMarkupTagHandler(node.Name, null, out var tag);
+            result.Append($" [{(node.Closing ? "/" : "")}{node.Name} handler={(known ? tag!.GetType().Name : "NONE")} attributes={string.Join(",", node.Attributes.Keys)}]");
+            ProcessNode(node, context);
+        }
+
+        return result.ToString();
+    }
+
+    private readonly Dictionary<float, (Vector2 Offset, float Weight)[]> _glowKernels = new();
+
+    /// <summary>
+    /// The sample offsets and weights of a CSS blur (a Gaussian whose standard deviation is half the blur radius),
+    /// out to 8 pixels and at every other pixel once it is wider than 4, so a glyph is drawn about 50 times at most.
+    /// </summary>
+    private (Vector2 Offset, float Weight)[] GlowKernel(float blur) {
+        if (_glowKernels.TryGetValue(blur, out var kernel))
+            return kernel;
+
+        var samples = new List<(Vector2 Offset, float Weight)>();
+        if (blur < 1f) {
+            samples.Add((Vector2.Zero, 1f));
+        } else {
+            var sigma = blur / 2f;
+            var reach = (int)MathF.Min(MathF.Ceiling(blur), 8f);
+            var step = reach > 4 ? 2 : 1;
+            var total = 0f;
+            for (var dx = -reach; dx <= reach; dx += step) {
+                for (var dy = -reach; dy <= reach; dy += step) {
+                    var distanceSquared = dx * dx + dy * dy;
+                    if (distanceSquared > reach * reach)
+                        continue;
+                    var weight = MathF.Exp(-distanceSquared / (2f * sigma * sigma));
+                    samples.Add((new Vector2(dx, dy), weight));
+                    total += weight;
+                }
+            }
+
+            for (var i = 0; i < samples.Count; i++)
+                samples[i] = (samples[i].Offset, samples[i].Weight / total);
+        }
+
+        kernel = samples.ToArray();
+        _glowKernels[blur] = kernel;
+        return kernel;
     }
 
     // Stands in for an icon among the glyphs; no font draws it
@@ -275,7 +337,7 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             return node.Value.StringValue ?? "";
 
         //Skip the node if there is no markup tag for it.
-        if (!tagManager.TryGetMarkupTag(node.Name, null, out var tag))
+        if (!tagManager.TryGetMarkupTagHandler(node.Name, null, out var tag))
             return "";
 
         if (!node.Closing) {
