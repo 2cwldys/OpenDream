@@ -47,7 +47,17 @@ public sealed partial class DreamManager {
     /// </summary>
     public long CurrentTickStart { get; private set; }
 
+    /// <summary>How long DM ran in the last tick (procs, world.Tick(), map and stat updates).</summary>
+    public TimeSpan LastDmDuration { get; private set; }
+
     private ISawmill _sawmill = default!;
+
+    // The slow tick log (cvar opendream.slowtick_ms): the last Update's start, and the GC state at that moment
+    private ISawmill _slowTickSawmill = default!;
+    private int _slowTickMs;
+    private long _lastUpdateStart;
+    private TimeSpan _lastGcPause;
+    private int _lastGcCount;
 
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
@@ -59,12 +69,20 @@ public sealed partial class DreamManager {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IBaseServer _baseServer = default!;
 
     //TODO This arg is awful and temporary until RT supports cvar overrides in unit tests
     public void PreInitialize(string? jsonPath) {
         _sawmill = Logger.GetSawmill("opendream");
         ListPoolThreshold = _config.GetCVar(OpenDreamCVars.ListPoolThreshold);
         ListPoolSize = _config.GetCVar(OpenDreamCVars.ListPoolSize);
+        _slowTickSawmill = Logger.GetSawmill("opendream.slowtick");
+        _config.OnValueChanged(OpenDreamCVars.SlowTickMs, value => {
+            _slowTickMs = value;
+            _lastUpdateStart = 0;
+            ProcTimeLog.Enabled = value > 0;
+            ProcTimeLog.Clear();
+        }, true);
         ByondApi.ByondApi.Initialize(this, _refManager, _atomManager, _dreamMapManager, _objectTree);
 
         InitializeConnectionManager();
@@ -80,7 +98,7 @@ public sealed partial class DreamManager {
             // It is now OK to call user code, like /New procs.
             Initialized = true;
             InitializedTick = _gameTiming.CurTick;
-            CurrentTickStart = Environment.TickCount64;
+            CurrentTickStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
             // Call global <init> with waitfor=FALSE
             _objectTree.GlobalInitProc?.Spawn(WorldInstance, new()).Dispose();
@@ -109,7 +127,12 @@ public sealed partial class DreamManager {
             return;
 
         using (Profiler.BeginZone("Tick", color: (uint)Color.OrangeRed.ToArgb())) {
-            CurrentTickStart = Environment.TickCount64;
+            // The engine's tick began before this (network input, timers): tick_usage counts from there
+            var dmStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_slowTickMs > 0)
+                LogSlowTick(dmStart);
+            var engineTickStart = _baseServer.TickStartTimestamp;
+            CurrentTickStart = engineTickStart != 0 && engineTickStart <= dmStart ? engineTickStart : dmStart;
 
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
@@ -130,9 +153,34 @@ public sealed partial class DreamManager {
                 DreamObjectSavefile.FlushAllUpdates();
 
             WorldInstance.Cpu = WorldInstance.TickUsage;
+            LastDmDuration = System.Diagnostics.Stopwatch.GetElapsedTime(dmStart);
         }
 
         Profiler.EmitFrameMark();
+    }
+
+    /// <summary>
+    /// The slow tick log: when this Update starts long after the last one did, says how long the gap was, how much
+    /// of it the last tick, its DM part and the garbage collector took, and which procs ran longest in it.
+    /// </summary>
+    private void LogSlowTick(long now) {
+        var gcPause = GC.GetTotalPauseDuration();
+        var gcCount = GC.CollectionCount(0);
+
+        if (_lastUpdateStart != 0) {
+            var gap = System.Diagnostics.Stopwatch.GetElapsedTime(_lastUpdateStart, now);
+            if (gap.TotalMilliseconds >= _slowTickMs) {
+                _slowTickSawmill.Info(
+                    $"{gap.TotalMilliseconds:F0} ms between ticks: last tick {_baseServer.LastTickDuration.TotalMilliseconds:F0} ms, " +
+                    $"its DM part {LastDmDuration.TotalMilliseconds:F0} ms, garbage collector {(gcPause - _lastGcPause).TotalMilliseconds:F0} ms " +
+                    $"in {gcCount - _lastGcCount} runs; {ProcTimeLog.Report(6)}");
+            }
+        }
+
+        ProcTimeLog.Clear();
+        _lastUpdateStart = now;
+        _lastGcPause = gcPause;
+        _lastGcCount = gcCount;
     }
 
     public bool TryGetGlobalProc(string name, [NotNullWhen(true)] out DreamProc? proc) {

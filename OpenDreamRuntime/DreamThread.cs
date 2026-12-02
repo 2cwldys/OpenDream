@@ -285,6 +285,9 @@ namespace OpenDreamRuntime {
                             // ReSharper restore ExplicitCallerInfoArgument
                         }
                         #endif
+                        if (ProcTimeLog.Enabled)
+                            ProcTimeLog.Switch(_current.Proc);
+
                         // _current.Resume may mutate our state!!!
                         status = _current.Resume();
                     } catch (DMError dmError) {
@@ -375,9 +378,14 @@ namespace OpenDreamRuntime {
                     }
                 }
             } finally {
-                if (CurrentlyExecuting.Value!.Pop() != this) {
+                var executing = CurrentlyExecuting.Value!;
+                if (executing.Pop() != this) {
                     throw new InvalidOperationException("DreamThread stack corrupted");
                 }
+
+                // Back in the proc that started this run (a native call of its), or in no proc at all
+                if (ProcTimeLog.Enabled)
+                    ProcTimeLog.Switch(executing.TryPeek(out var outer) ? outer._current?.Proc : null);
             }
 
             throw new InvalidOperationException();

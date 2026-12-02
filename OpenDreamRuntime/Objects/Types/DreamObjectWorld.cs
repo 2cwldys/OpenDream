@@ -18,9 +18,26 @@ public sealed partial class DreamObjectWorld : DreamObject {
     public readonly ViewRange DefaultView;
     public DreamResource? Log;
 
-    // DM code may request this info a *lot* so we use the more performant Environment.TickCount64 over RT's stopwatches
+    // Percent of the tick used so far, from the high-resolution clock (DM code asks for this a lot; reading it is
+    // cheap). Environment.TickCount64 advances in ~15.6 ms steps on Windows, far too coarse for a 33 ms tick.
     public float TickUsage =>
-        (Environment.TickCount64 - DreamManager.CurrentTickStart) / (float)(_gameTiming.TickPeriod.TotalMilliseconds) * 100;
+        (float)(System.Diagnostics.Stopwatch.GetElapsedTime(DreamManager.CurrentTickStart).TotalMilliseconds
+                / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+
+    /// <summary>
+    /// world.map_cpu: the percent of the last tick spent outside DM, on the engine's own work (entity systems,
+    /// sending the game state to players). BYOND reports its map sending here, and SS13 master controllers leave
+    /// that much of each tick free.
+    /// </summary>
+    public float MapCpu {
+        get {
+            var outsideDm = _server.LastTickDuration - DreamManager.LastDmDuration;
+            if (outsideDm <= TimeSpan.Zero)
+                return 0f;
+
+            return (float)(outsideDm.TotalMilliseconds / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+        }
+    }
 
     public int TimeOfDay => (int)DateTime.UtcNow.TimeOfDay.TotalMilliseconds / 100;
 
@@ -174,6 +191,10 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
             case "cpu":
                 value = new DreamValue(Cpu);
+                return true;
+
+            case "map_cpu":
+                value = new DreamValue(MapCpu);
                 return true;
 
             case "maxx":

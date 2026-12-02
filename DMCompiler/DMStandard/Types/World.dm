@@ -44,7 +44,7 @@
 
 	var/const/system_type as opendream_noconstfold
 
-	var/map_cpu = 0 as opendream_unimplemented
+	var/map_cpu = 0
 	var/hub = "" as text|opendream_unsupported //used to mark a game as unique on the hub - unsupported due to no hub
 	var/hub_password = "" as text|opendream_unsupported //authentication for above - unsupported due to no hub
 	var/reachable as opendream_unimplemented

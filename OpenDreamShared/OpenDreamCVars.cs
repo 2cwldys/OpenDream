@@ -42,6 +42,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.list_pool_size", 256, CVar.SERVERONLY);
 
     /// <summary>
+    /// Log every gap between two server ticks that is at least this many milliseconds long, with the procs that took
+    /// the time (sawmill opendream.slowtick). 0 turns it off; while on, every proc run is timed.
+    /// </summary>
+    public static readonly CVarDef<int> SlowTickMs =
+        CVarDef.Create("opendream.slowtick_ms", 0, CVar.SERVERONLY);
+
+    /// <summary>
     /// If Tracy should be enabled. ONLY FUNCTIONS IN TOOLS BUILD.
     /// </summary>
     public static readonly CVarDef<bool> TracyEnable =
