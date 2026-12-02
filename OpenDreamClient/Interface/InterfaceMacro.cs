@@ -1,6 +1,7 @@
 ﻿using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Player;
@@ -244,6 +245,12 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly bool _isRelease;
     private readonly bool _isAny;
 
+    /// <summary>
+    /// A key that types into a focused text box (no Ctrl or Alt; not Tab, Escape or a function key). As in BYOND,
+    /// such a macro does not fire while the player is typing in an input control.
+    /// </summary>
+    private readonly bool _isTypingKey;
+
     public InterfaceMacro(string contextName, MacroDescriptor descriptor, IEntitySystemManager entitySystemManager, IInputManager inputManager, IInputCmdContext inputContext, IUserInterfaceManager uiManager) : base(descriptor) {
         _entitySystemManager = entitySystemManager;
         _uiManager = uiManager;
@@ -263,6 +270,8 @@ public sealed class InterfaceMacro : InterfaceElement {
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
+        _isTypingKey = !parsedKeybind.Ctrl && !parsedKeybind.Alt && parsedKeybind.Key is { } typedKey &&
+                       typedKey is not (Key.Tab or Key.Escape) && !(typedKey >= Key.F1 && typedKey <= Key.F24);
 
         if (_isAny && (parsedKeybind.Shift || parsedKeybind.Ctrl || parsedKeybind.Alt || parsedKeybind.Rep))
             throw new Exception("ANY can only be combined with the +UP modifier");
@@ -309,10 +318,15 @@ public sealed class InterfaceMacro : InterfaceElement {
         // args.Handle() omitted on purpose, in BYOND both the "specific" keybind and the ANY keybind are triggered
     }
 
+    /// <summary>Whether a text box has the keyboard and this macro's key would type into it.</summary>
+    private bool TypingInTextBox => _isTypingKey && _uiManager.KeyboardFocused is LineEdit or TextEdit;
+
     private void OnMacroPress(ICommonSession? session) {
         if (string.IsNullOrEmpty(Command))
             return;
         if (_isRelease)
+            return;
+        if (TypingInTextBox)
             return;
         InterfaceManager.RunCommand(Command, _isRepeating);
     }
@@ -323,7 +337,7 @@ public sealed class InterfaceMacro : InterfaceElement {
 
         if (_isRepeating) {
             InterfaceManager.StopRepeatingCommand(Command);
-        } else if (_isRelease) {
+        } else if (_isRelease && !TypingInTextBox) {
             InterfaceManager.RunCommand(Command);
         }
     }

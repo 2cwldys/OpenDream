@@ -6,6 +6,54 @@ namespace OpenDreamShared.Dream;
 
 public static class ParamsHelpers {
     /// <summary>
+    /// A global winset may separate its statements with spaces, as BYOND allows
+    /// (".winset \"mainwindow.macro=hotkeymode hotkey_toggle.is-checked=true map.focus=true\"").
+    /// Turns each space that starts a new "name=" statement, outside double quotes, into ';'.
+    /// Spaces inside a value that are not followed by a new statement are left alone.
+    /// </summary>
+    public static string SeparateWinsetStatements(string winsetParams) {
+        if (string.IsNullOrEmpty(winsetParams) || winsetParams.IndexOf(' ') < 0)
+            return winsetParams;
+
+        var result = new System.Text.StringBuilder(winsetParams.Length);
+        var inQuotes = false;
+        for (var i = 0; i < winsetParams.Length; i++) {
+            var c = winsetParams[i];
+            if (c == '\\' && inQuotes && i + 1 < winsetParams.Length) {
+                result.Append(c).Append(winsetParams[++i]);
+                continue;
+            }
+
+            if (c == '"') {
+                inQuotes = !inQuotes;
+            } else if (c == ' ' && !inQuotes && StartsStatement(winsetParams, i + 1)) {
+                // Collapse the run of spaces into one separator
+                while (i + 1 < winsetParams.Length && winsetParams[i + 1] == ' ')
+                    i++;
+                if (result.Length > 0 && result[^1] != ';' && result[^1] != '&')
+                    result.Append(';');
+                continue;
+            }
+
+            result.Append(c);
+        }
+
+        return result.ToString().TrimEnd(';');
+    }
+
+    /// <summary>Whether a "name=" (letters, digits, '.', '-', '_', ':') begins at <paramref name="start"/>.</summary>
+    private static bool StartsStatement(string text, int start) {
+        while (start < text.Length && text[start] == ' ')
+            start++;
+
+        var i = start;
+        while (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] is '.' or '-' or '_' or ':'))
+            i++;
+
+        return i > start && i < text.Length && text[i] == '=';
+    }
+
+    /// <summary>
     /// Enumerates every key and value in a list2params string
     /// </summary>
     /// <returns>Each key in the list, and a <see cref="string"/> for a single value or <see cref="IEnumerable{string}"/> for multiple values</returns>

@@ -500,8 +500,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void RunCommand(string fullCommand, bool repeating = false) {
         // A whole command in double quotes (winset(src, null, "command=\".output tgui_say.browser:update ...\""),
         // which opens the tgui say box) runs without them, as in BYOND.
+        // The value arrives URL-decoded, so it may hold inner quotes of its own (tgui say's JSON payload).
         fullCommand = fullCommand?.Trim() ?? string.Empty;
-        if (fullCommand.Length >= 2 && fullCommand[0] == '"' && fullCommand[^1] == '"' && fullCommand.IndexOf('"', 1) == fullCommand.Length - 1)
+        if (fullCommand.Length >= 2 && fullCommand[0] == '"' && fullCommand[^1] == '"')
             fullCommand = fullCommand.Substring(1, fullCommand.Length - 2);
 
         switch (fullCommand) {
@@ -529,7 +530,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
-                string[] args = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                // .output control text: the text is the rest of the line, spaces included
+                string[] args = fullCommand.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
                 if (args.Length != 3) {
                     _sawmill.Error($".output command was executed with {args.Length - 1} args instead of 2");
                     break;
@@ -686,6 +688,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void WinSet(string? controlId, string winsetParams) {
+        // A global winset may separate its statements with spaces, as BYOND allows
+        if (string.IsNullOrEmpty(controlId))
+            winsetParams = ParamsHelpers.SeparateWinsetStatements(winsetParams);
+
         // The server runs these through list2params first
         var winsets = ParamsHelpers.EnumerateParams2List(winsetParams);
 
