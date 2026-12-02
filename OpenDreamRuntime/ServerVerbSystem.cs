@@ -16,6 +16,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
+    [Dependency] private OpenDreamRuntime.Map.IDreamMapManager _mapManager = default!;
 
     private readonly List<VerbInfo> _verbs = new();
     private readonly Dictionary<int, DreamProc> _verbIdToProc = new();
@@ -97,7 +98,12 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             ShowInPopupAttribute = (verb.Attributes & ProcAttributes.HidePopupMenu) == 0,
             Accessibility = verbAccessibility.Value,
             Arguments = verbArguments,
-            Range = verb.VerbRange ?? 0
+            // view()/oview()/range()/orange() with no range reach as far as the player's view (BYOND); the default
+            // src of a turf's or area's verb is view(0)
+            Range = verb.VerbRange ?? (verb.VerbSrc != null && verbAccessibility.Value != VerbAccessibility.InWorld &&
+                                       (verbAccessibility.Value.IsRange() || verbAccessibility.Value.IsView())
+                ? VerbInfo.RangeOfView
+                : 0)
         };
 
         verb.VerbId = _verbs.Count;
@@ -225,6 +231,36 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     /// Verifies a user is allowed to execute a verb on a given target
     /// </summary>
     /// <param name="connection">The user</param>
+    /// <summary>
+    /// Whether <paramref name="target"/> is in view(range, center): the center itself, something it carries, or
+    /// a turf (or something on a turf) that the center can see within the range.
+    /// </summary>
+    private bool IsInView(DreamObjectAtom center, DreamObjectAtom target, ViewRange range, bool includeCenter) {
+        if (target == center)
+            return includeCenter;
+
+        // view() holds the turfs in sight and what stands on them, and what the center carries
+        if (target is DreamObjectMovable movable && movable.Loc is not DreamObjectTurf)
+            return movable.Loc == center;
+
+        var eyePos = _atomManager.GetAtomPosition(center);
+        var targetPos = _atomManager.GetAtomPosition(target);
+        if (targetPos.Z != eyePos.Z)
+            return false;
+
+        var deltaX = targetPos.X - eyePos.X;
+        var deltaY = targetPos.Y - eyePos.Y;
+        var viewData = DreamProcNativeHelpers.CollectViewData(_atomManager, _mapManager, eyePos, range);
+        ViewAlgorithm.CalculateVisibility(viewData);
+
+        foreach (var tile in viewData) {
+            if (tile != null && tile.DeltaX == deltaX && tile.DeltaY == deltaY)
+                return tile.IsVisible;
+        }
+
+        return false;
+    }
+
     /// <param name="src">The target of the verb</param>
     /// <param name="verb">The verb trying to be executed</param>
     /// <returns>True if the user is allowed to execute the verb in this way</returns>
@@ -283,13 +319,14 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 if (verbInfo.Range < 0)
                     return false;
 
-                DreamList viewCollection;
-                if(verbAccessibility.IsRange()) {
-                    viewCollection = DreamProcNativeHelpers.HandleRange(connection.Mob, new(verbInfo.Range), !verbAccessibility.IsO());
-                } else { // TODO implement view
-                    viewCollection = DreamProcNativeHelpers.HandleRange(connection.Mob, new(verbInfo.Range), !verbAccessibility.IsO());
-                }
+                var range = verbInfo.Range == VerbInfo.RangeOfView
+                    ? connection.Client?.View ?? _dreamManager.WorldInstance.DefaultView
+                    : new ViewRange(verbInfo.Range);
 
+                if (verbAccessibility.IsView())
+                    return IsInView(connection.Mob, srcAtom, range, !verbAccessibility.IsO());
+
+                var viewCollection = DreamProcNativeHelpers.HandleRange(connection.Mob, range, !verbAccessibility.IsO());
                 var inRange = viewCollection.ContainsKey(new(srcAtom));
                 viewCollection.DecRef();
                 return inRange;

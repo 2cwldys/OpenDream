@@ -308,8 +308,6 @@ internal sealed class DMProc {
                         VerbSrc = VerbSrcEnum.InUsr;
                     }  else if (deref == "loc") {
                         VerbSrc = VerbSrcEnum.UsrLoc;
-                        _compiler.UnimplementedWarning(statementSet.Location,
-                            "'set src = usr.loc' is unimplemented");
                     } else if (deref == "group") {
                         VerbSrc = VerbSrcEnum.UsrGroup;
                         _compiler.UnimplementedWarning(statementSet.Location,
@@ -381,7 +379,6 @@ internal sealed class DMProc {
                     }
 
                     if(callType is "view" or "oview") {
-                        _compiler.UnimplementedWarning(callable.Location, "src = view() is unimplemented and defaults to src = range()");
                         if (statementSet.WasInKeyword)
                             VerbSrc = callType == "view" ? VerbSrcEnum.InView : VerbSrcEnum.InOView;
                         else

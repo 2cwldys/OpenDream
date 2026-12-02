@@ -156,10 +156,13 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                         if(_playerManager.LocalEntity is null)
                             continue;
 
-                        // No range given means the client's view, as in BYOND
-                        var verbRange = verb.Range >= 0
-                            ? verb.Range
-                            : Math.Max(_interfaceManager.View.Width, _interfaceManager.View.Height) / 2;
+                        // A negative range makes the verb inaccessible; no range given means the client's view
+                        if (verb.Range < 0)
+                            continue;
+
+                        var verbRange = verb.Range == VerbInfo.RangeOfView
+                            ? Math.Max(_interfaceManager.View.Width, _interfaceManager.View.Height) / 2
+                            : verb.Range;
 
                         var usrUid = _playerManager.LocalEntity;
                         var srcUid = entity;
@@ -183,9 +186,10 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                                 continue;
                         }
 
-                        if(verb.Accessibility.IsView()) {
-                            // TODO
-                        }
+                        // view()/oview(): something else on the map has to be in sight, not only in range
+                        if (verb.Accessibility.IsView() && srcUid != usrUid && usrXform.ParentUid == srcXform.ParentUid &&
+                            !viewOverlay.EntitiesSeen.Contains(srcUid))
+                            continue;
 
                         break;
                     }

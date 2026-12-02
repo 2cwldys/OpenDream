@@ -50,9 +50,13 @@ public class VerbSystem : EntitySystem {
 
         /// <summary>
         /// Range, in turfs, that the client must be within for this verb to be accessible.
-        /// This only applies when accessibility is one of the range types (range/view)
+        /// This only applies when accessibility is one of the range types (range/view).
+        /// <see cref="RangeOfView"/> when the verb names no range; a negative range makes the verb inaccessible.
         /// </summary>
         public int Range;
+
+        /// <summary>"set src in view()" with no range: as far as the player's view reaches.</summary>
+        public const int RangeOfView = int.MaxValue;
 
         /// <summary>
         /// The arguments of this verb

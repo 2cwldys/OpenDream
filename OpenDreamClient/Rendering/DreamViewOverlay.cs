@@ -75,6 +75,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
     public readonly HashSet<EntityUid> EntitiesInView = new();
 
+    /// <summary>The entities of the last frame that the eye could see (in view(), not just on screen).</summary>
+    public readonly HashSet<EntityUid> EntitiesSeen = new();
+
     private const LookupFlags MapLookupFlags = LookupFlags.Approximate | LookupFlags.Uncontained;
 
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
@@ -869,6 +872,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
+            EntitiesSeen.Clear();
             foreach (EntityUid entity in EntitiesInView) {
                 // TODO use a sprite tree.
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite))
@@ -896,6 +900,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
+                EntitiesSeen.Add(entity);
                 tValue = 0;
                 ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, false, ref tValue, _spriteContainer, seeVis, flick: flick);
             }
