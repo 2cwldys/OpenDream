@@ -220,7 +220,8 @@ public struct ColorMatrix(
     }
 
     /// <summary>
-    /// Multiplies two instances.
+    /// Multiplies two instances: the result applies <paramref name="left"/> first, then <paramref name="right"/>
+    /// (rows are input channels, as in DM). The constant row carries through: (v*L + l5)*R + r5.
     /// </summary>
     /// <param name="left">The left operand of the multiplication.</param>
     /// <param name="right">The right operand of the multiplication.</param>
@@ -276,7 +277,11 @@ public struct ColorMatrix(
             c41 = lM41 * rM11 + lM42 * rM21 + lM43 * rM31 + lM44 * rM41,
             c42 = lM41 * rM12 + lM42 * rM22 + lM43 * rM32 + lM44 * rM42,
             c43 = lM41 * rM13 + lM42 * rM23 + lM43 * rM33 + lM44 * rM43,
-            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44
+            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44,
+            c51 = left.c51 * rM11 + left.c52 * rM21 + left.c53 * rM31 + left.c54 * rM41 + right.c51,
+            c52 = left.c51 * rM12 + left.c52 * rM22 + left.c53 * rM32 + left.c54 * rM42 + right.c52,
+            c53 = left.c51 * rM13 + left.c52 * rM23 + left.c53 * rM33 + left.c54 * rM43 + right.c53,
+            c54 = left.c51 * rM14 + left.c52 * rM24 + left.c53 * rM34 + left.c54 * rM44 + right.c54
         };
     }
 

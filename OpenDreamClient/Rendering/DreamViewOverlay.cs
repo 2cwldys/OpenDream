@@ -34,6 +34,43 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly Dictionary<int, DreamPlane> Planes = new();
     public readonly ShaderInstance BlockColorInstance;
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
+
+    /// <summary>What a mouse map colour stood for in the frame a hover readback was taken from.</summary>
+    public readonly record struct MouseMapHit(EntityUid ClickUid, Vector2 Position, bool IsScreen);
+
+    // One pending hover readback: the mouse map pixel, and who wants the answer
+    private (Vector2i Pixel, Action<MouseMapHit?> Callback)? _hoverReadback;
+
+    /// <summary>
+    /// Asks for what is at a mouse map pixel, answered a frame or so later from an asynchronous one-pixel readback.
+    /// A newer request replaces one not yet taken.
+    /// </summary>
+    public void RequestMouseMapPixel(Vector2i pixel, Action<MouseMapHit?> callback) {
+        _hoverReadback = (pixel, callback);
+    }
+
+    private void IssueHoverReadback() {
+        if (_hoverReadback is not { } request || _mouseMapRenderTarget == null)
+            return;
+
+        _hoverReadback = null;
+        var size = _mouseMapRenderTarget.Size;
+        if (request.Pixel.X < 0 || request.Pixel.Y < 0 || request.Pixel.X >= size.X || request.Pixel.Y >= size.Y) {
+            request.Callback(null);
+            return;
+        }
+
+        // The colour table is rebuilt every frame and its entries are reused, so keep what this frame's colours mean
+        var snapshot = new Dictionary<Color, MouseMapHit>(MouseMapLookup.Count);
+        foreach (var (color, data) in MouseMapLookup)
+            snapshot[color] = new MouseMapHit(data.ClickUid, data.Position, data.IsScreen);
+
+        _mouseMapRenderTarget.CopyPixelsToMemory<SixLabors.ImageSharp.PixelFormats.Rgba32>(image => {
+            var pixel = image[0, 0];
+            var color = new Color(pixel.R, pixel.G, pixel.B, pixel.A);
+            request.Callback(snapshot.TryGetValue(color, out var hit) ? hit : null);
+        }, UIBox2i.FromDimensions(request.Pixel, Vector2i.One));
+    }
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
     public readonly HashSet<EntityUid> EntitiesInView = new();
 
@@ -199,14 +236,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     // Set while an override client image is drawn in place of its atom (see ProcessIconComponents).
     private bool _drawingOverrideImage;
 
-    /// <summary>The parent's flick for an overlay/underlay that has no icon_state of its own; none otherwise.</summary>
-    private static ClientAppearanceSystem.Flick? InheritedFlick(ClientAppearanceSystem.Flick? parentFlick, DreamIcon child) {
-        if (parentFlick == null || child.Appearance?.IconState != null || child.DMI == null)
-            return null;
-
-        return parentFlick.ForIcon(child.DMI);
-    }
-
     private void ProcessIconComponents(
         DreamIcon icon,
         Vector2 position,
@@ -291,9 +320,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
                 current.ColorToApply = icon.Appearance.Color;
                 current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
-            } else {
+            } else if (icon.Appearance.ColorMatrix.Equals(ColorMatrix.Identity) &&
+                       parentIcon.ColorMatrixToApply.Equals(ColorMatrix.Identity)) {
+                // Plain colours only: they multiply in any order
                 current.ColorToApply = parentIcon.ColorToApply * icon.Appearance.Color;
-                ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
+                current.ColorMatrixToApply = ColorMatrix.Identity;
+            } else {
+                // A matrix somewhere in the chain: as in BYOND, the overlay's own colour applies first, then the
+                // parent's (its matrix, then its plain colour), so all of it folds into one matrix. FS13's health doll:
+                // a green damage overlay under the doll's green/blue swap draws blue.
+                var ownMatrix = icon.Appearance.ColorMatrix;
+                var ownColor = new ColorMatrix(icon.Appearance.Color);
+                ColorMatrix.Multiply(in ownMatrix, in ownColor, out var own);
+                ColorMatrix.Multiply(in own, in parentIcon.ColorMatrixToApply, out var withParentMatrix);
+                var parentColor = new ColorMatrix(parentIcon.ColorToApply);
+                ColorMatrix.Multiply(in withParentMatrix, in parentColor, out current.ColorMatrixToApply);
+                current.ColorToApply = Color.White;
             }
 
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || keepTogether) //RESET_ALPHA
@@ -412,12 +454,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var keepApart = underlay.Appearance.Plane != icon.Appearance.Plane ||
                             (underlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0;
 
-            var underlayFlick = InheritedFlick(flick, underlay);
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: underlayFlick);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
             } else {
                 current.KeepTogetherGroup ??= new();
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, flick: underlayFlick);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether);
             }
         }
 
@@ -435,12 +476,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var keepApart = overlay.Appearance.Plane != icon.Appearance.Plane ||
                             (overlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0;
 
-            var overlayFlick = InheritedFlick(flick, overlay);
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: overlayFlick);
+                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
             } else {
                 current.KeepTogetherGroup ??= new();
-                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, flick: overlayFlick);
+                ProcessIconComponents(overlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether);
             }
         }
 
@@ -794,6 +834,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     Planes[planeIndex].DrawMouseMap(handle, this, _mouseMapRenderTarget!.Size, worldAABB);
             }, new Color());
         }
+
+        IssueHoverReadback();
     }
 
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB) {

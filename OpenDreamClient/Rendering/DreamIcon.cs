@@ -87,15 +87,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (Appearance == null || DMI == null)
                 return null;
 
+            // A flick returns -1 once its animation has finished. From then on the icon shows its own state: drawing the
+            // flicked state's first frame there flashed a closing airlock open (and an opening one shut) at the end.
+            var flickFrame = flick?.GetAnimationFrame(gameTiming) ?? -1;
+            if (flickFrame == -1)
+                flick = null;
+
             var dmi = flick?.Icon ?? DMI;
-            var iconState = flick?.IconState ?? _iconState;
-            var animationFrame = flick?.GetAnimationFrame(gameTiming) ?? GetAnimationFrame();
-            if (animationFrame == -1) // A flick returns -1 for a finished animation
-                animationFrame = GetAnimationFrame();
+            var iconState = flick != null ? flick.IconState : _iconState;
+            var animationFrame = flick != null ? flickFrame : GetAnimationFrame();
             if (CachedTexture != null && !_textureDirty && flick == null)
                 return CachedTexture.Texture;
 
-            _textureDirty = false;
+            // A flick frame is never reused once the flick ends, so the next plain frame renders afresh
+            _textureDirty = flick != null;
             frame = dmi.GetState(iconState)?.GetFrames(_direction)[animationFrame];
         } else {
             frame = textureOverride;
