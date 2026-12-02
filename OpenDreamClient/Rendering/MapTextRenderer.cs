@@ -39,7 +39,7 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
 
             // Lay every glyph out first, line by line: BYOND aligns each line inside the maptext box (center,
             // align=, text-align), which needs the line's width before anything is drawn.
-            var glyphs = new List<(Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline)>();
+            var glyphs = new List<(Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline, (Color Color, float Blur, Vector2 Offset)? Glow)>();
             var lineWidths = new List<float> { 0f };
             var lineAligns = new List<TextAlign> { TextAlign.Left };
             var alignStack = new Stack<(string Tag, TextAlign Align)>();
@@ -73,7 +73,7 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                         lineStarted = true;
                     }
 
-                    glyphs.Add((rune, font, color, x, line, HtmlStyleTag.CurrentOutline));
+                    glyphs.Add((rune, font, color, x, line, HtmlStyleTag.CurrentOutline, HtmlStyleTag.CurrentGlow));
                     x += font.GetCharMetrics(rune, Scale)?.Advance ?? 0;
                     lineWidths[line] = x;
                     globalBreakCounter += 1;
@@ -89,7 +89,7 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                 _ => blockHeight - lineHeight
             };
 
-            Vector2 GlyphPosition((Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline) glyph) {
+            Vector2 GlyphPosition((Rune Rune, Font Font, Color Color, float X, int Line, (Color Color, float Width)? Outline, (Color Color, float Blur, Vector2 Offset)? Glow) glyph) {
                 var offset = lineAligns[glyph.Line] switch {
                     TextAlign.Center => MathF.Floor((texture.Size.X - lineWidths[glyph.Line]) / 2f),
                     TextAlign.Right => MathF.Floor(texture.Size.X - lineWidths[glyph.Line]),
@@ -102,6 +102,25 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
                     mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
 
                 return new Vector2(offset + glyph.X, top - glyph.Line * lineHeight) + mod;
+            }
+
+            // text-shadow: a soft glow behind everything, the glyph drawn faintly at every offset within the blur radius,
+            // fading towards the edge (BYOND blurs the shadow; this approximates it within the maptext box).
+            foreach (var glyph in glyphs) {
+                if (glyph.Glow is not { } glow)
+                    continue;
+                var position = GlyphPosition(glyph) + new Vector2(glow.Offset.X, -glow.Offset.Y);
+                var radius = (int)Math.Clamp(MathF.Round(glow.Blur / 3f), 1f, 4f);
+                for (var dx = -radius; dx <= radius; dx++) {
+                    for (var dy = -radius; dy <= radius; dy++) {
+                        var distance = MathF.Sqrt(dx * dx + dy * dy);
+                        if (distance > radius + 0.5f)
+                            continue;
+                        var strength = 0.35f * (1f - distance / (radius + 1f));
+                        glyph.Font.DrawChar(handle, glyph.Rune, position + new Vector2(dx, dy), Scale,
+                            glow.Color.WithAlpha(glow.Color.A * strength));
+                    }
+                }
             }
 
             // -dm-text-outline: every outline first, then the text over it, so no outline covers a neighbouring letter.

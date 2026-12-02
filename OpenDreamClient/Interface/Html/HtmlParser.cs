@@ -141,8 +141,12 @@ public static class HtmlParser {
                     i = end;
 
                     if (insideEntity.StartsWith('#')) {
-                        if (int.TryParse(insideEntity.Substring(1), out int result)) {
-                            currentText.Append((char)result);
+                        // &#8203; or &#x200B;
+                        var isHex = insideEntity.Length > 1 && insideEntity[1] is 'x' or 'X';
+                        var digits = insideEntity.Substring(isHex ? 2 : 1);
+                        if (int.TryParse(digits, isHex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer,
+                                System.Globalization.CultureInfo.InvariantCulture, out int result) && result is >= 0 and <= 0x10FFFF) {
+                            currentText.Append(char.ConvertFromUtf32(result));
                         }
                     } else {
                         switch (insideEntity) {
@@ -158,8 +162,17 @@ public static class HtmlParser {
                             case "euro": currentText.Append("€"); break;
                             case "copyright": currentText.Append("©"); break;
                             case "trademark": currentText.Append("®"); break;
+                            // Spacing entities BYOND accepts (FS13's overhead emotes use &zwsp; after their icon)
+                            case "zwsp": currentText.Append("​"); break;
+                            case "zwnj": currentText.Append("‌"); break;
+                            case "zwj": currentText.Append("‍"); break;
+                            case "ensp": currentText.Append(" "); break;
+                            case "emsp": currentText.Append(" "); break;
+                            case "thinsp": currentText.Append(" "); break;
                             default:
-                                currentText.Append("&" + insideEntity + ";");
+                                // Every other named HTML entity; one nobody knows stays as written
+                                var decoded = System.Net.WebUtility.HtmlDecode("&" + insideEntity + ";");
+                                currentText.Append(decoded);
                                 break;
                         }
                     }

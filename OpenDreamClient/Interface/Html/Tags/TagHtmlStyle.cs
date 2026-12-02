@@ -31,8 +31,17 @@ public class HtmlStyleTag : IMarkupTagHandler {
     /// <summary>The outline in force for the text being laid out, or null.</summary>
     public static (Color Color, float Width)? CurrentOutline => OutlineStack.TryPeek(out var outline) ? outline : null;
 
-    /// <summary>Starts a maptext layout pass with no outline in force.</summary>
-    public static void ResetOutline() => OutlineStack.Clear();
+    // CSS text-shadow in force: colour, blur radius and offset, drawn as a soft glow behind the text.
+    private static readonly Stack<(Color Color, float Blur, Vector2 Offset)?> GlowStack = new();
+
+    /// <summary>The text-shadow glow in force for the text being laid out, or null.</summary>
+    public static (Color Color, float Blur, Vector2 Offset)? CurrentGlow => GlowStack.TryPeek(out var glow) ? glow : null;
+
+    /// <summary>Starts a maptext layout pass with no outline or glow in force.</summary>
+    public static void ResetOutline() {
+        OutlineStack.Clear();
+        GlowStack.Clear();
+    }
 
     /// <summary>Takes the default map control's style parameter: ".name { declarations }" rules.</summary>
     public static void SetStylesheet(string css) {
@@ -65,17 +74,18 @@ public class HtmlStyleTag : IMarkupTagHandler {
             color = attributeColor;
 
         var outline = CurrentOutline;
+        var glow = CurrentGlow;
 
         // The stylesheet's classes first, then the element's own style attribute, as CSS orders them.
         if (node.Attributes.TryGetValue("class", out var classAttribute) && classAttribute.StringValue is { } classes) {
             foreach (var className in classes.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
                 if (Stylesheet.TryGetValue(className.ToLowerInvariant(), out var declarations))
-                    ApplyDeclarations(declarations, ref color, ref bold, ref italic, ref size, ref outline, ref family);
+                    ApplyDeclarations(declarations, ref color, ref bold, ref italic, ref size, ref outline, ref glow, ref family);
             }
         }
 
         if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style)
-            ApplyDeclarations(style, ref color, ref bold, ref italic, ref size, ref outline, ref family);
+            ApplyDeclarations(style, ref color, ref bold, ref italic, ref size, ref outline, ref glow, ref family);
 
         if (node.Attributes.TryGetValue("face", out var faceAttribute) && faceAttribute.StringValue is { } face)
             family = face;
@@ -83,6 +93,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
         context.Font.Push(MakeFont(size, bold, italic, family));
         context.Color.Push(color);
         OutlineStack.Push(outline);
+        GlowStack.Push(glow);
     }
 
     public void PopDrawContext(MarkupNode node, MarkupDrawingContext context) {
@@ -92,10 +103,12 @@ public class HtmlStyleTag : IMarkupTagHandler {
             context.Color.Pop();
         if (OutlineStack.Count > 0)
             OutlineStack.Pop();
+        if (GlowStack.Count > 0)
+            GlowStack.Pop();
     }
 
     private static void ApplyDeclarations(string declarations, ref Color color, ref bool bold, ref bool italic, ref int size,
-        ref (Color Color, float Width)? outline, ref string? family) {
+        ref (Color Color, float Width)? outline, ref (Color Color, float Blur, Vector2 Offset)? glow, ref string? family) {
         foreach (Match declaration in StyleDeclaration.Matches(declarations)) {
             var property = declaration.Groups[1].Value.Trim().ToLowerInvariant();
             var value = declaration.Groups[2].Value.Trim();
@@ -119,9 +132,7 @@ public class HtmlStyleTag : IMarkupTagHandler {
                     outline = ParseOutline(value);
                     break;
                 case "text-shadow":
-                    // Drawn as a 1px halo in the shadow colour (no blur here), and only where no outline is set.
-                    if (outline == null && TryParseShadowColor(value, out var shadowColor))
-                        outline = (shadowColor.WithAlpha(shadowColor.A * 0.6f), 1f);
+                    glow = ParseTextShadow(value);
                     break;
                 case "font-family":
                     family = value;
@@ -130,17 +141,30 @@ public class HtmlStyleTag : IMarkupTagHandler {
         }
     }
 
-    /// <summary>The colour of a CSS text-shadow ("0 0 15px #535AB2"); none for "none".</summary>
-    private static bool TryParseShadowColor(string value, out Color color) {
-        color = default;
-        foreach (var part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
+    /// <summary>
+    /// A CSS text-shadow ("0 0 15px #535AB2": x offset, y offset, blur, colour; the first shadow of a list);
+    /// null for "none" or one without a colour.
+    /// </summary>
+    private static (Color Color, float Blur, Vector2 Offset)? ParseTextShadow(string value) {
+        var first = value.Split(',')[0];
+        var lengths = new List<float>();
+        Color? color = null;
+        foreach (var part in first.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
             if (part.Equals("none", StringComparison.OrdinalIgnoreCase))
-                return false;
-            if (TryParseCssColor(part, out color))
-                return true;
+                return null;
+            var number = part.EndsWith("px", StringComparison.OrdinalIgnoreCase) ? part[..^2] : part;
+            if (float.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var length))
+                lengths.Add(length);
+            else if (TryParseCssColor(part, out var parsed))
+                color = parsed;
         }
 
-        return false;
+        if (color == null)
+            return null;
+
+        var offset = lengths.Count >= 2 ? new Vector2(lengths[0], lengths[1]) : Vector2.Zero;
+        var blur = lengths.Count >= 3 ? lengths[2] : 0f;
+        return (color.Value, blur, offset);
     }
 
     /// <summary>"-dm-text-outline: 1px black" (also "none", and the sharp/square keywords BYOND accepts).</summary>
@@ -201,6 +225,14 @@ public class HtmlStyleTag : IMarkupTagHandler {
         if (MaptextFonts.TryGetFont(family, size, out var gameFont)) {
             FontStyles[gameFont] = (size, bold, italic, family);
             return gameFont;
+        }
+
+        // A font the player's system has, in the face asked for, as BYOND takes it from Windows; maptext that names
+        // no font gets BYOND's default, Arial.
+        if (MaptextFonts.TryGetSystemFont(family, size, bold, italic, out var systemFont) ||
+            MaptextFonts.TryGetSystemFont("Arial", size, bold, italic, out systemFont)) {
+            FontStyles[systemFont] = (size, bold, italic, family);
+            return systemFont;
         }
 
         if (Fonts.TryGetValue((size, bold, italic), out var cached))

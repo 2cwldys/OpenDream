@@ -58,9 +58,13 @@ public static class MaptextFonts {
 
         foreach (var entry in familyList.Split(',')) {
             var family = entry.Trim().Trim('\'', '"').Trim();
-            if (!Families.TryGetValue(family, out var path) &&
-                !(SystemFontStandIns.TryGetValue(family, out var standIn) && Families.TryGetValue(standIn, out path)))
-                continue;
+            if (!Families.TryGetValue(family, out var path)) {
+                if (!SystemFontStandIns.TryGetValue(family, out var standIn) || !Families.TryGetValue(standIn.Family, out path))
+                    continue;
+
+                // A pixel font only looks right at its own size or a whole multiple of it
+                size = standIn.NativeSize * Math.Max(1, (int)MathF.Round(size / (float)standIn.NativeSize));
+            }
 
             size = Math.Max(size, 1);
             if (!Instances.TryGetValue((path, size), out var instance)) {
@@ -78,12 +82,77 @@ public static class MaptextFonts {
     public static bool IsRegistered(string? familyList) => TryGetFont(familyList, 8, out _);
 
     /// <summary>
-    /// Windows fonts BYOND draws maptext with that a game cannot ship, mapped to the closest font it does ship:
-    /// FS13's floating chat asks for 'Small Fonts' (a Windows bitmap font).
+    /// Windows bitmap fonts BYOND draws maptext with, which no font engine can load, mapped to the closest pixel font
+    /// the game ships and that font's native size: FS13's floating chat asks for 'Small Fonts'.
     /// </summary>
-    private static readonly Dictionary<string, string> SystemFontStandIns = new(StringComparer.OrdinalIgnoreCase) {
-        ["Small Fonts"] = "Grand9K Pixel",
+    private static readonly Dictionary<string, (string Family, int NativeSize)> SystemFontStandIns = new(StringComparer.OrdinalIgnoreCase) {
+        ["Small Fonts"] = ("Grand9K Pixel", 6),
     };
+
+    private static readonly Dictionary<(string Family, int Size, bool Bold, bool Italic), Font?> SystemFonts = new();
+
+    /// <summary>
+    /// The first family of a CSS font-family list that the player's system has, in the face closest to the weight
+    /// and slant asked for, as BYOND takes maptext fonts from Windows.
+    /// </summary>
+    public static bool TryGetSystemFont(string? familyList, int size, bool bold, bool italic, out Font font) {
+        font = default!;
+        if (string.IsNullOrWhiteSpace(familyList))
+            return false;
+
+        size = Math.Max(size, 1);
+        foreach (var entry in familyList.Split(',')) {
+            var family = entry.Trim().Trim('\'', '"').Trim();
+            if (family.Length == 0 || IsGenericFamily(family))
+                continue;
+
+            var key = (family.ToLowerInvariant(), size, bold, italic);
+            if (!SystemFonts.TryGetValue(key, out var found)) {
+                found = LoadSystemFont(family, size, bold, italic);
+                SystemFonts[key] = found;
+            }
+
+            if (found != null) {
+                font = found;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsGenericFamily(string family) =>
+        family.Equals("sans-serif", StringComparison.OrdinalIgnoreCase) || family.Equals("serif", StringComparison.OrdinalIgnoreCase) ||
+        family.Equals("monospace", StringComparison.OrdinalIgnoreCase) || family.Equals("cursive", StringComparison.OrdinalIgnoreCase) ||
+        family.Equals("fantasy", StringComparison.OrdinalIgnoreCase);
+
+    private static Font? LoadSystemFont(string family, int size, bool bold, bool italic) {
+        var systemFonts = IoCManager.Resolve<ISystemFontManager>();
+        if (!systemFonts.IsSupported)
+            return null;
+
+        ISystemFontFace? best = null;
+        var bestScore = int.MaxValue;
+        var wantedWeight = bold ? (int)FontWeight.Bold : (int)FontWeight.Normal;
+        foreach (var face in systemFonts.SystemFontFaces) {
+            if (!face.FamilyName.Equals(family, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var score = Math.Abs((int)face.Weight - wantedWeight)
+                        + ((face.Slant != FontSlant.Normal) != italic ? 1000 : 0)
+                        + Math.Abs((int)face.Width - (int)FontWidth.Normal) * 50;
+            if (score < bestScore) {
+                best = face;
+                bestScore = score;
+            }
+        }
+
+        try {
+            return best?.Load(size);
+        } catch (Exception) {
+            return null; // a face the font engine cannot open
+        }
+    }
 
     /// <summary>The family names a TrueType/OpenType file declares (name table IDs 16 and 1).</summary>
     private static IEnumerable<string> FamilyNames(byte[] data) {
