@@ -12,6 +12,13 @@ namespace OpenDreamClient.Interface;
 public static class DreamStylesheet {
     public static Color DefaultBackgroundColor = Color.FromHex("#F0F0F0");
 
+    public const string ContextMenuButtonClass = "ContextMenuButton";
+    public static readonly Color ContextMenuColor = Color.FromHex("#0D1B33");
+    public static readonly Color ContextMenuBorderColor = Color.FromHex("#24385E");
+    public static readonly Color ContextMenuHoverColor = Color.FromHex("#1D3563");
+    public static readonly Color ContextMenuPressedColor = Color.FromHex("#2A4A85");
+    public static readonly Color ContextMenuTextColor = Color.FromHex("#E6ECF7");
+
     public static Stylesheet Make() {
         var res = IoCManager.Resolve<IResourceCache>();
         var textureCloseButton = res.GetResource<TextureResource>("/Textures/Interface/cross.svg.png").Texture;
@@ -66,10 +73,11 @@ public static class DreamStylesheet {
             Element<PanelContainer>().Class("MapBackground")
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color. Black}),
 
+            // The right-click menus, in the game skin's navy (FS13's input bar and panes use #0d1b33)
             Element<PanelContainer>().Class("ContextMenuBackground")
                 .Prop("panel", new StyleBoxFlat() {
-                    BackgroundColor = Color.White,
-                    BorderColor = Color.DarkGray,
+                    BackgroundColor = ContextMenuColor,
+                    BorderColor = ContextMenuBorderColor,
                     BorderThickness = new Thickness(1)
                 }),
 
@@ -152,6 +160,14 @@ public static class DreamStylesheet {
             // Button style disabled
             Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassDisabled)
                 .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = Color.FromHex("#FAFAFA"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#707070")}),
+
+            // Verb buttons in the right-click menu
+            Element<ContainerButton>().Class(ContextMenuButtonClass).Pseudo(ContainerButton.StylePseudoClassNormal)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = ContextMenuColor, BorderThickness = new Thickness(0, 0, 0, 1), BorderColor = ContextMenuBorderColor }),
+            Element<ContainerButton>().Class(ContextMenuButtonClass).Pseudo(ContainerButton.StylePseudoClassHover)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = ContextMenuHoverColor, BorderThickness = new Thickness(0, 0, 0, 1), BorderColor = ContextMenuBorderColor }),
+            Element<ContainerButton>().Class(ContextMenuButtonClass).Pseudo(ContainerButton.StylePseudoClassPressed)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = ContextMenuPressedColor, BorderThickness = new Thickness(0, 0, 0, 1), BorderColor = ContextMenuBorderColor }),
 
             // DMF ControlButton
             Element<Label>().Class(ControlButton.StyleClassDMFButton)

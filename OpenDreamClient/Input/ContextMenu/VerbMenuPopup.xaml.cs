@@ -1,4 +1,5 @@
 using System.Linq;
+using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.DebugWindows;
 using OpenDreamClient.Rendering;
@@ -31,10 +32,14 @@ internal sealed partial class VerbMenuPopup : Popup {
         if (verbSystem != null) {
             var sorted = verbSystem.GetExecutableVerbs(_target).Order(VerbNameComparer.OrdinalInstance);
 
+            // A verb that every carried item offers ("Move To Top") is listed once, as in BYOND
+            var listed = new HashSet<int>();
             foreach (var (verbId, verbSrc, verbInfo) in sorted) {
                 if (verbInfo.IsHidden(false, seeInvisible))
                     continue;
                 if(!verbInfo.ShowInPopupAttribute)
+                    continue;
+                if (!listed.Add(verbId))
                     continue;
 
                 AddVerb(verbId, verbSrc, verbInfo);
@@ -104,8 +109,10 @@ internal sealed partial class VerbMenuPopup : Popup {
 
     private Button AddButton(string text) {
         var button = new Button {
-            Text = text
+            Text = text,
+            StyleClasses = { DreamStylesheet.ContextMenuButtonClass }
         };
+        button.Label.FontColorOverride = DreamStylesheet.ContextMenuTextColor;
 
         button.OnPressed += _ => {
             Close();

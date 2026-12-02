@@ -9,7 +9,7 @@ namespace OpenDreamClient.Input.ContextMenu;
 
 [GenerateTypedNameReferences]
 internal sealed partial class ContextMenuItem : PanelContainer {
-    private static readonly StyleBox HoverStyle = new StyleBoxFlat(Color.Gray);
+    private static readonly StyleBox HoverStyle = new StyleBoxFlat(OpenDreamClient.Interface.DreamStylesheet.ContextMenuHoverColor);
 
     public readonly ClientObjectReference Target;
 
@@ -24,6 +24,7 @@ internal sealed partial class ContextMenuItem : PanelContainer {
 
         NameLabel.Margin = new Thickness(2, 0, 4, 0);
         NameLabel.Text = name;
+        NameLabel.FontColorOverride = OpenDreamClient.Interface.DreamStylesheet.ContextMenuTextColor;
 
         Icon.Texture = icon.LastRenderedTexture;
         Icon.Modulate = icon.Appearance?.Color ?? Color.White;
