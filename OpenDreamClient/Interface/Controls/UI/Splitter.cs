@@ -93,6 +93,8 @@ public sealed class Splitter : Container {
 
     public Splitter() {
         MouseFilter = MouseFilterMode.Stop;
+        // A grabbable bar a few pixels wide, as BYOND draws it (it was 0, so the bar could not be seen or dragged)
+        SplitterWidth = 4f;
 
         _drag.OnMouseMove += MouseMove;
         _drag.OnMouseDown += StartDragging;
@@ -113,6 +115,7 @@ public sealed class Splitter : Container {
 
     protected override Vector2 ArrangeOverride(Vector2 finalSize) {
         var space = CalculateSpace(finalSize);
+        _drag.DefaultCursorShape = Vertical ? CursorShape.HResize : CursorShape.VResize;
 
         _left?.Arrange(space.LeftBox);
         _drag.Arrange(space.DragBox);

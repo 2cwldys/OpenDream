@@ -31,6 +31,12 @@ public sealed class DreamObjectClient : DreamObject {
         DreamManager.Clients.Add(this);
 
         View = DreamManager.WorldInstance.DefaultView;
+
+        // A mouse_pointer_icon set as the type's default (FS13: client/mouse_pointer_icon = 'normal.dmi') never goes
+        // through SetVar, so take it here; the connection sends it with the first client info update.
+        if (objectDefinition.Variables.TryGetValue("mouse_pointer_icon", out var defaultCursor) &&
+            !defaultCursor.IsNull && DreamResourceManager.TryLoadIcon(defaultCursor, out var cursorIcon))
+            CursorIcon = cursorIcon;
     }
 
     protected override void HandleDeletion() {
@@ -256,7 +262,7 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             case "mouse_pointer_icon":
                 //resolve the value to an icon file
-                if (value.TryGetValueAsDreamResource(out var iconResource) && iconResource is IconResource resource)
+                if (!value.IsNull && DreamResourceManager.TryLoadIcon(value, out var resource))
                     CursorIcon = resource;
                 else
                     CursorIcon = null;

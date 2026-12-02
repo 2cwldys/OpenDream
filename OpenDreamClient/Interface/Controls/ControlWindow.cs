@@ -104,9 +104,14 @@ public sealed partial class ControlWindow : InterfaceControl {
         };
         window.StartupLocation = WindowStartupLocation.CenterOwner;
         window.Owner = _clyde.MainWindow;
+        // titlebar=false: the window has none (tgui windows and FS13's say box draw their own)
+        window.WindowStyles = WindowDescriptor.TitleBar.Value ? OSWindowStyles.None : OSWindowStyles.NoTitleBar;
 
         _myWindow = (window, _myWindow.clydeWindow);
         window.Create();
+        if (_pendingPosition is { } position && window.ClydeWindow != null)
+            window.ClydeWindow.Position = position;
+        _pendingPosition = null;
         UpdateWindowAttributes(_myWindow);
         return window;
     }
@@ -219,6 +224,29 @@ public sealed partial class ControlWindow : InterfaceControl {
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         }
+
+        if (clydeWindow != null && clydeWindow == _clyde.MainWindow)
+            UpdateMainWindowMode();
+    }
+
+    private bool _madeFullscreen;
+
+    // A pos winset before the OS window exists, applied when it is created
+    private Vector2i? _pendingPosition;
+
+    /// <summary>
+    /// The main window without a titlebar and maximized fills the screen with no border, as in BYOND (FS13's Toggle
+    /// Fullscreen winsets titlebar=false;is-maximized=true). The engine's borderless desktop fullscreen does that.
+    /// Only a fullscreen this window turned on is turned off again, so a player's own setting is left alone.
+    /// </summary>
+    private void UpdateMainWindowMode() {
+        var fullscreen = !WindowDescriptor.TitleBar.Value && WindowDescriptor.IsMaximized.Value;
+        if (fullscreen == _madeFullscreen)
+            return;
+
+        var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+        cfg.SetCVar(Robust.Shared.CVars.DisplayWindowMode, (int)(fullscreen ? WindowMode.Fullscreen : WindowMode.Windowed));
+        _madeFullscreen = fullscreen;
     }
 
     public void CreateChildControls() {
@@ -377,17 +405,16 @@ public sealed partial class ControlWindow : InterfaceControl {
                     value = new DMFPropertyBool(false);
                     return true;
                 }
-            case "is-maximized": //TODO this is currently "not isMinimised" because RT doesn't expose a maximised check
-                if (_myWindow.osWindow?.ClydeWindow != null) {
-                    value = new DMFPropertyBool(!_myWindow.osWindow.ClydeWindow.IsMinimized);
-                    return true;
-                } else if (_myWindow.clydeWindow is not null) {
-                    value = new DMFPropertyBool(!_myWindow.clydeWindow.IsMinimized);
-                    return true;
-                } else {
-                    value = new DMFPropertyBool(false);
+            case "is-maximized":
+                value = new DMFPropertyBool(_madeFullscreen || (GetClydeWindow()?.IsMaximized ?? false));
+                return true;
+            case "pos":
+                if (!WindowDescriptor.IsPane.Value && GetClydeWindow() is { } posWindow) {
+                    value = new DMFPropertyPos(posWindow.Position.X, posWindow.Position.Y);
                     return true;
                 }
+
+                return base.TryGetProperty(property, out value);
             default:
                 return base.TryGetProperty(property, out value);
         }
@@ -406,7 +433,18 @@ public sealed partial class ControlWindow : InterfaceControl {
 
                 return;
             case "pos":
-                // TODO: RT offers no ability to position windows
+                // Moves a real window on the desktop, as in BYOND; a pane is placed by its container instead
+                // (a skin's pos only when it gives one: 0,0 is the default, and such windows open centred)
+                if (!WindowDescriptor.IsPane.Value) {
+                    var pos = new DMFPropertyPos(value);
+                    if (GetClydeWindow() is { } clydeWindow) {
+                        if (manualWinset)
+                            clydeWindow.Position = pos.Vector;
+                    } else if (manualWinset || pos.Vector != Vector2i.Zero) {
+                        _pendingPosition = pos.Vector;
+                    }
+                }
+
                 return;
         }
 
