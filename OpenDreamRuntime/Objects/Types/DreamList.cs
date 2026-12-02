@@ -1093,14 +1093,86 @@ public sealed class DreamVisContentsList : DreamList {
     /// </summary>
     private static readonly Dictionary<EntityUid, int> OverrideCounts = new();
 
-    private void HoldOverride(EntityUid entity) {
+    // Objects that live nowhere and are attached under the movable whose vis_contents they are in: the engine sends
+    // an entity's children with it, so they need no override. Entity -> owner entity, and the reverse.
+    private static readonly Dictionary<EntityUid, EntityUid> AttachedTo = new();
+    private static readonly Dictionary<EntityUid, HashSet<EntityUid>> AttachedUnder = new();
+
+    /// <summary>The owner a vis_contents-only object is attached under, for SetLoc(null) to keep it there.</summary>
+    public static bool TryGetVisOwner(EntityUid entity, out EntityUid owner) => AttachedTo.TryGetValue(entity, out owner);
+
+    /// <summary>Lets go of everything attached under an owner that is about to be deleted (its children would go with it).</summary>
+    public static void DetachAllFrom(EntityUid owner, Robust.Server.GameObjects.TransformSystem? transformSystem, EntityUid nullspace) {
+        if (!AttachedUnder.Remove(owner, out var attached))
+            return;
+
+        foreach (var entity in attached) {
+            AttachedTo.Remove(entity);
+            transformSystem?.SetParent(entity, nullspace);
+        }
+    }
+
+    /// <summary>Forgets an attached object that is being deleted itself.</summary>
+    public static void ForgetAttached(EntityUid entity) {
+        if (!AttachedTo.Remove(entity, out var owner))
+            return;
+        if (AttachedUnder.TryGetValue(owner, out var attached)) {
+            attached.Remove(entity);
+            if (attached.Count == 0)
+                AttachedUnder.Remove(owner);
+        }
+    }
+
+    private void HoldOverride(DreamObjectMovable visObject) {
+        var entity = visObject.Entity;
+        if (_owner is DreamObjectMovable owner && !AttachedTo.ContainsKey(entity)) {
+            // Somewhere inside the owner already (its contents): sent with it
+            for (DreamObjectAtom? loc = visObject.Loc; loc is DreamObjectMovable holder; loc = holder.Loc) {
+                if (holder == owner)
+                    return;
+            }
+
+            // Lives nowhere: attach it under the owner
+            if (visObject.Loc == null && TransformSystem != null && owner.Entity != entity) {
+                AttachedTo[entity] = owner.Entity;
+                if (!AttachedUnder.TryGetValue(owner.Entity, out var attached))
+                    AttachedUnder[owner.Entity] = attached = new();
+                attached.Add(entity);
+                TransformSystem.SetParent(entity, owner.Entity);
+                TransformSystem.SetLocalPosition(entity, Vector2.Zero);
+                return;
+            }
+        }
+
+        // Lives somewhere else in the world (or its owner is a turf): every client needs it to draw the owner
         OverrideCounts.TryGetValue(entity, out var count);
         OverrideCounts[entity] = count + 1;
         if (count == 0)
             _pvsOverrideSystem?.AddGlobalOverride(entity);
     }
 
-    private void ReleaseOverride(EntityUid entity) {
+    private void ReleaseOverride(DreamObjectMovable visObject) {
+        var entity = visObject.Entity;
+        if (_owner is DreamObjectMovable owner) {
+            if (AttachedTo.TryGetValue(entity, out var attachedOwner) && attachedOwner == owner.Entity) {
+                AttachedTo.Remove(entity);
+                if (AttachedUnder.TryGetValue(attachedOwner, out var attached)) {
+                    attached.Remove(entity);
+                    if (attached.Count == 0)
+                        AttachedUnder.Remove(attachedOwner);
+                }
+
+                // Back to nowhere, unless it has been given a place of its own meanwhile
+                if (visObject.Loc == null && !visObject.Deleted && TransformSystem != null)
+                    TransformSystem.SetParent(entity, MapManager.GetMapOrInvalid(Robust.Shared.Map.MapId.Nullspace));
+                return;
+            }
+
+            // Was inside the owner when added: nothing was held for it
+            if (!OverrideCounts.ContainsKey(entity))
+                return;
+        }
+
         if (!OverrideCounts.TryGetValue(entity, out var count))
             return;
         if (count > 1) {
@@ -1134,7 +1206,7 @@ public sealed class DreamVisContentsList : DreamList {
 
         foreach (var removed in _visContents.GetRange(start - 1, end - start)) {
             if (removed is DreamObjectMovable movable)
-                ReleaseOverride(movable.Entity);
+                ReleaseOverride(movable);
         }
 
         _visContents.RemoveRange(start - 1, end - start);
@@ -1160,11 +1232,13 @@ public sealed class DreamVisContentsList : DreamList {
 
     public override void Add(DreamValue value) {
         EntityUid entity;
+        DreamObjectMovable? addedMovable = null;
         if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
             if (_visContents.Contains(movable))
                 return; // vis_contents cannot contain duplicates
             _visContents.Add(movable);
             entity = movable.Entity;
+            addedMovable = movable;
         } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
             if (_visContents.Contains(turf))
                 return; // vis_contents cannot contain duplicates
@@ -1176,9 +1250,8 @@ public sealed class DreamVisContentsList : DreamList {
             throw new DMException($"Cannot add {value} to a vis_contents list");
         }
 
-        // TODO: Only override the entity's visibility if its parent atom is visible
-        if (entity != EntityUid.Invalid)
-            HoldOverride(entity);
+        if (addedMovable != null)
+            HoldOverride(addedMovable);
 
         AtomManager.UpdateAppearance(_owner, appearance => {
             // Add even an invalid UID to keep this and _visContents in sync
@@ -1193,7 +1266,7 @@ public sealed class DreamVisContentsList : DreamList {
         if (!_visContents.Remove(movable))
             return;
 
-        ReleaseOverride(movable.Entity);
+        ReleaseOverride(movable);
         AtomManager.UpdateAppearance(_owner, appearance => {
             appearance.VisContents.Remove(EntityManager.GetNetEntity(movable.Entity));
         });

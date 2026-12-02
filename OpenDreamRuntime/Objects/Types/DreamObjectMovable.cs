@@ -92,6 +92,9 @@ public class DreamObjectMovable : DreamObjectAtom {
         SetLoc(null);
         WalkManager.StopWalks(this);
         Particles = null;
+        // What is attached under this entity for its vis_contents must not be deleted with it
+        DreamVisContentsList.DetachAllFrom(Entity, TransformSystem, MapManager.GetMapOrInvalid(MapId.Nullspace));
+        DreamVisContentsList.ForgetAttached(Entity);
         AtomManager.DeleteMovableEntity(this);
 
         _contents.DecRef();
@@ -335,7 +338,15 @@ public class DreamObjectMovable : DreamObjectAtom {
                     IncRef();
                 break;
             case null:
-                TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                // Nowhere; an object attached under the owner of a vis_contents list it is in stays there (it is
+                // sent to players with that owner)
+                if (DreamVisContentsList.TryGetVisOwner(Entity, out var visOwner) && EntityManager.EntityExists(visOwner)) {
+                    TransformSystem.SetParent(Entity, visOwner);
+                    TransformSystem.SetLocalPosition(Entity, Vector2.Zero);
+                } else {
+                    TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                }
+
                 if (oldLoc is not null)
                     DecRef();
                 break;
