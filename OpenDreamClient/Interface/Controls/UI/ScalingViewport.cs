@@ -1,4 +1,5 @@
-﻿using Robust.Client.Graphics;
+﻿using Robust.Shared.Timing;
+using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
@@ -64,6 +65,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     // Do not need to InvalidateViewport() since it doesn't affect viewport creation.
 
     [ViewVariables(VVAccess.ReadWrite)] public Vector2i? FixedStretchSize { get; set; }
+
+    /// <summary>The map control showing this viewport, as BYOND names it ("mapwindow.map").</summary>
+    public string? ControlId { get; set; }
 
     private bool _letterbox = true;
 
@@ -334,6 +338,14 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     protected override void MouseMove(GUIMouseMoveEventArgs args) {
         OnMouseMove?.Invoke(args);
+    }
+
+    /// <summary>Raised once per frame, for work that should not run on every input event.</summary>
+    public event Action<FrameEventArgs>? OnFrameUpdate;
+
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+        OnFrameUpdate?.Invoke(args);
     }
 }
 

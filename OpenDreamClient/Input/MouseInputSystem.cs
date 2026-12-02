@@ -143,6 +143,36 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         }
     }
 
+    /// <summary>
+    /// The atom under the mouse, like <see cref="GetAtomUnderMouse"/>, answered a frame or so later without stalling
+    /// rendering (an asynchronous one-pixel readback of the mouse map). For hovering; clicks use the synchronous lookup.
+    /// </summary>
+    public void GetAtomUnderMouseAsync(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos,
+        Action<(ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)?> callback) {
+        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
+        var viewportBox = viewport.GetDrawBox();
+        if (!viewportBox.Contains((int)relativePos.X, (int)relativePos.Y)) {
+            callback(null);
+            return;
+        }
+
+        var mapCoords = viewport.ScreenToMap(globalPos.Position);
+        var mousePos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
+        _dreamViewOverlay.RequestMouseMapPixel((Vector2i)mousePos, hit => {
+            if (hit is not { } underMouse) {
+                callback(null);
+            } else if (underMouse.ClickUid == EntityUid.Invalid) { // A turf
+                var turf = GetTurfUnderMouse(mapCoords, out _);
+                callback(turf == null ? null : (turf.Value.Atom, turf.Value.IconPosition, false));
+            } else if (!_entityManager.EntityExists(underMouse.ClickUid)) {
+                callback(null); // gone since that frame
+            } else {
+                var iconPosition = (Vector2i)((mapCoords.Position - underMouse.Position) * _dreamInterfaceManager.IconSize);
+                callback((new ClientObjectReference(_entityManager.GetNetEntity(underMouse.ClickUid)), iconPosition, underMouse.IsScreen));
+            }
+        });
+    }
+
     public (ClientObjectReference Atom, Vector2i IconPosition)? GetTurfUnderMouse(MapCoordinates mapCoords, out uint? turfId) {
         // Grid coordinates are half a meter off from entity coordinates
         mapCoords = new MapCoordinates(mapCoords.Position + new Vector2(0.5f), mapCoords.MapId);
@@ -264,7 +294,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         ScreenLocation screenLoc = new ScreenLocation((int)screenLocPos.X, (int)screenLocY, 32); // TODO: icon_size other than 32
 
         // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, right, middle, shift, ctrl, alt, iconPos.X, iconPos.Y);
+        return new(screenLoc, right, middle, shift, ctrl, alt, iconPos.X, iconPos.Y, viewport.ControlId);
     }
 
     /// <summary>
@@ -278,7 +308,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         ScreenLocation screenLoc = new ScreenLocation((int) screenLocPos.X, (int) screenLocY, 32); // TODO: icon_size other than 32
 
         // TODO: Take icon transformations into account for iconPos
-        return new(screenLoc, false, false, false, false, false, iconPos.X, iconPos.Y);
+        return new(screenLoc, false, false, false, false, false, iconPos.X, iconPos.Y, viewport.ControlId);
     }
 
     private bool HasMouseEventEnabled(ClientObjectReference atomRef, AtomMouseEvents mouseEvent) {

@@ -13,7 +13,7 @@ public class SharedMouseInputSystem : EntitySystem {
     }
 
     [Serializable, NetSerializable]
-    public struct ClickParams(ScreenLocation screenLoc, bool right, bool middle, bool shift, bool ctrl, bool alt, int iconX, int iconY) {
+    public struct ClickParams(ScreenLocation screenLoc, bool right, bool middle, bool shift, bool ctrl, bool alt, int iconX, int iconY, string? control = null) {
         public ScreenLocation ScreenLoc { get; } = screenLoc;
         public bool Right { get; } = right;
         public bool Middle { get; } = middle;
@@ -22,6 +22,9 @@ public class SharedMouseInputSystem : EntitySystem {
         public bool Alt { get; } = alt;
         public int IconX { get; } = iconX;
         public int IconY { get; } = iconY;
+
+        /// <summary>The control the mouse is over, as BYOND names it ("mapwindow.map"); passed to Click(), MouseEntered() etc.</summary>
+        public string? Control { get; } = control;
     }
 
     [Serializable, NetSerializable]

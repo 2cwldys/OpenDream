@@ -794,10 +794,39 @@ public sealed partial class AtomManager {
             if (def.TryGetProc("MouseWheel", out var mouseWheelProc) && mouseWheelProc is DMProc {Bytecode.Length: > 0})
                 mouseEvents |= AtomMouseEvents.Wheel;
 
+            // BYOND also sends the mouse events the game handles on /client (client.MouseEntered() etc.), for every atom
+            mouseEvents |= GetClientMouseEvents();
+
             _enabledMouseEvents.Add(atom.ObjectDefinition, mouseEvents);
         }
 
         return mouseEvents;
+    }
+
+    private AtomMouseEvents? _clientMouseEvents;
+
+    /// <summary>
+    /// The mouse procs the game overrides on /client. The engine's own /client procs only pass the event on to the
+    /// atom, so they count only when the game overrides them (the override's SuperProc is the engine's proc).
+    /// </summary>
+    private AtomMouseEvents GetClientMouseEvents() {
+        if (_clientMouseEvents is { } cached)
+            return cached;
+
+        var def = _objectTree.Client.ObjectDefinition;
+        AtomMouseEvents events = 0;
+        bool Overridden(string name) => def.TryGetProc(name, out var proc) && proc.SuperProc != null;
+
+        if (Overridden("MouseDown")) events |= AtomMouseEvents.Down;
+        if (Overridden("MouseUp")) events |= AtomMouseEvents.Up;
+        if (Overridden("MouseDrag")) events |= AtomMouseEvents.Drag;
+        if (Overridden("MouseEntered")) events |= AtomMouseEvents.Enter;
+        if (Overridden("MouseExited")) events |= AtomMouseEvents.Exit;
+        if (Overridden("MouseMove")) events |= AtomMouseEvents.Move;
+        if (Overridden("MouseWheel")) events |= AtomMouseEvents.Wheel;
+
+        _clientMouseEvents = events;
+        return events;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

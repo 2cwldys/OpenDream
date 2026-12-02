@@ -85,10 +85,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Enter))
             return;
 
+        // As in BYOND, client.MouseEntered(object, location, control, params) runs, and it calls the atom's own
         using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseEntered", usr: connection.Mob,
+        connection.Client?.SpawnProc("MouseEntered", usr: connection.Mob,
+            new DreamValue(atom),
             loc,
-            DreamValue.Null,
+            ControlValue(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -100,10 +102,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Exit))
             return;
 
+        // As in BYOND, client.MouseExited(object, location, control, params) runs, and it calls the atom's own
         using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseExited", usr: connection.Mob,
+        connection.Client?.SpawnProc("MouseExited", usr: connection.Mob,
+            new DreamValue(atom),
             loc,
-            DreamValue.Null,
+            ControlValue(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -115,10 +119,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Move))
             return;
 
+        // As in BYOND, client.MouseMove(object, location, control, params) runs, and it calls the atom's own
         using var loc = atom.GetVariable("loc");
-        atom.SpawnProc("MouseMove", usr: connection.Mob,
+        connection.Client?.SpawnProc("MouseMove", usr: connection.Mob,
+            new DreamValue(atom),
             loc,
-            DreamValue.Null,
+            ControlValue(e.Params),
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
     }
 
@@ -134,18 +140,22 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             connection.Client?.SpawnProc("DblClick", usr: usr,
                 new DreamValue(atom),
                 DreamValue.Null,
-                DreamValue.Null,
+                ControlValue(e.Params),
                 new DreamValue(clickParams)).Dispose();
         }
 
         connection.Client?.SpawnProc("Click", usr: usr,
             new DreamValue(atom),
             DreamValue.Null,
-            DreamValue.Null,
+            ControlValue(e.Params),
             new DreamValue(clickParams)).Dispose();
 
         connection.LastClickTime = _timing.RealTime;
     }
+
+    /// <summary>The control argument of Click(), MouseEntered() etc. ("mapwindow.map"), or null when unknown.</summary>
+    private static DreamValue ControlValue(ClickParams clickParams) =>
+        clickParams.Control != null ? new DreamValue(clickParams.Control) : DreamValue.Null;
 
     private string ConstructClickParams(ClickParams clickParams) {
         StringBuilder paramsBuilder = new StringBuilder(96); // Click param strings are typically ~86 chars with all modifiers held. 96 is 64*1.5

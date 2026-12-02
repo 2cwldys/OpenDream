@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using Robust.Shared.Timing;
+using System.Diagnostics.CodeAnalysis;
 using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
@@ -22,6 +23,14 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     private ControlDescriptorMap MapDescriptor => (ControlDescriptorMap)ElementDescriptor;
 
     private ClientObjectReference? _atomUnderMouse;
+
+    [Dependency] private Robust.Client.Input.IInputManager _inputManager = default!;
+    [Dependency] private IUserInterfaceManager _uiManager = default!;
+
+    // The hover lookup reads the mouse map back from the GPU, so mouse events only mark it due; it runs once per frame.
+    private bool _hoverDue;
+    private float _sinceHoverCheck;
+    private const float HoverRecheckSeconds = 0.25f;
 
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
@@ -71,11 +80,15 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     protected override Control CreateUIElement() {
-        Viewport = new ScalingViewport { MouseFilter = Control.MouseFilterMode.Stop };
+        Viewport = new ScalingViewport {
+            MouseFilter = Control.MouseFilterMode.Stop,
+            ControlId = Window != null ? $"{Window.Id.AsRaw()}.{Id.AsRaw()}" : Id.AsRaw()
+        };
         Viewport.OnKeyBindDown += OnViewportKeyBindEvent;
         Viewport.OnKeyBindUp += OnViewportKeyBindEvent;
         Viewport.OnMouseMove += OnViewportMouseMoveEvent;
         Viewport.OnMouseExited += OnViewportMouseExitedEvent;
+        Viewport.OnFrameUpdate += OnViewportFrameUpdate;
         Viewport.OnVisibilityChanged += (args) => {
             if (args.Visible) {
                 OnShowEvent();
@@ -106,15 +119,42 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
-        if (_mouseInput == null)
-            return;
-
-        var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
-        UpdateAtomUnderMouse(underMouse?.Atom, e.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
+        _hoverDue = true;
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {
+        _hoverDue = false;
         UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero);
+    }
+
+    private void OnViewportFrameUpdate(FrameEventArgs args) {
+        _sinceHoverCheck += args.DeltaSeconds;
+
+        // The map no longer has the mouse (another control, another window, or off the screen): nothing is hovered
+        if (_uiManager.CurrentlyHovered != Viewport) {
+            _hoverDue = false;
+            if (_atomUnderMouse != null)
+                UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero);
+            return;
+        }
+
+        // Look up on a mouse move, and now and then while it rests (what is under it moves too)
+        if (!_hoverDue && _sinceHoverCheck < HoverRecheckSeconds)
+            return;
+
+        _hoverDue = false;
+        _sinceHoverCheck = 0f;
+        _entitySystemManager.Resolve(ref _mouseInput);
+
+        var global = _inputManager.MouseScreenPosition;
+        var relative = global.Position - Viewport.GlobalPixelPosition;
+        _mouseInput.GetAtomUnderMouseAsync(Viewport, relative, global, underMouse => {
+            // The mouse may have left the map while the readback was on its way
+            if (_uiManager.CurrentlyHovered != Viewport)
+                return;
+
+            UpdateAtomUnderMouse(underMouse?.Atom, relative, underMouse?.IconPosition ?? Vector2i.Zero);
+        });
     }
 
     public void OnShowEvent() {
