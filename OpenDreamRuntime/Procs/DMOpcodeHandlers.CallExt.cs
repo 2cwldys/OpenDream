@@ -63,6 +63,22 @@ internal static partial class DMOpcodeHandlers {
         string dllName,
         string procName,
         [HandlesResourceDisposal] DreamProcArguments arguments) {
+        // A library's log file writer is called from a thread of its own: the game never waits for the disk
+        if (ExtLogWriter.Handles(procName)) {
+            try {
+                var logEntryPoint = (nint)DllHelper.ResolveDllTarget(state.Proc.DreamResourceManager, dllName, procName);
+                var logArguments = new string[arguments.Count];
+                for (var i = 0; i < logArguments.Length; i++)
+                    logArguments[i] = arguments.GetArgument(i).Stringify();
+
+                var logResult = ExtLogWriter.Call(procName, logEntryPoint, logArguments);
+                state.Push(logResult == null ? DreamValue.Null : new DreamValue(logResult));
+                return ProcStatus.Continue;
+            } finally {
+                arguments.Dispose();
+            }
+        }
+
         Span<nint> argV = stackalloc nint[arguments.Count];
         argV.Clear();
         try {

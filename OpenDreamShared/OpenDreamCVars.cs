@@ -42,6 +42,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.list_pool_size", 256, CVar.SERVERONLY);
 
     /// <summary>
+    /// Make a library's log_write calls (rust_g's log files) from a writer thread, so a log line never waits for
+    /// the disk on the game thread. Off: the call is made in place, as BYOND does.
+    /// </summary>
+    public static readonly CVarDef<bool> ExtLogThread =
+        CVarDef.Create("opendream.ext_log_thread", true, CVar.SERVERONLY);
+
+    /// <summary>
     /// Log every gap between two server ticks that is at least this many milliseconds long, with the procs that took
     /// the time (sawmill opendream.slowtick). 0 turns it off; while on, every proc run is timed.
     /// </summary>

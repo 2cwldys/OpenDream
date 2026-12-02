@@ -59,6 +59,12 @@ public sealed partial class DreamManager {
     private TimeSpan _lastGcPause;
     private int _lastGcCount;
 
+    // The slow tick log's summary of the last minute
+    private long _summaryStart;
+    private int _summaryTicks, _summarySlowGaps;
+    private TimeSpan _summaryLongestGap, _summaryLongestGcPause, _summaryGcPauseAtStart;
+    private int _summaryGen0AtStart, _summaryGen1AtStart, _summaryGen2AtStart;
+
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -77,9 +83,11 @@ public sealed partial class DreamManager {
         ListPoolThreshold = _config.GetCVar(OpenDreamCVars.ListPoolThreshold);
         ListPoolSize = _config.GetCVar(OpenDreamCVars.ListPoolSize);
         _slowTickSawmill = Logger.GetSawmill("opendream.slowtick");
+        _config.OnValueChanged(OpenDreamCVars.ExtLogThread, value => ExtLogWriter.Enabled = value, true);
         _config.OnValueChanged(OpenDreamCVars.SlowTickMs, value => {
             _slowTickMs = value;
             _lastUpdateStart = 0;
+            _summaryStart = 0;
             ProcTimeLog.Enabled = value > 0;
             ProcTimeLog.Clear();
         }, true);
@@ -170,17 +178,56 @@ public sealed partial class DreamManager {
         if (_lastUpdateStart != 0) {
             var gap = System.Diagnostics.Stopwatch.GetElapsedTime(_lastUpdateStart, now);
             if (gap.TotalMilliseconds >= _slowTickMs) {
+                _summarySlowGaps++;
                 _slowTickSawmill.Info(
                     $"{gap.TotalMilliseconds:F0} ms between ticks: last tick {_baseServer.LastTickDuration.TotalMilliseconds:F0} ms, " +
                     $"its DM part {LastDmDuration.TotalMilliseconds:F0} ms, garbage collector {(gcPause - _lastGcPause).TotalMilliseconds:F0} ms " +
-                    $"in {gcCount - _lastGcCount} runs; {ProcTimeLog.Report(6)}");
+                    $"in {gcCount - _lastGcCount} runs{DescribeLastGc(gcCount - _lastGcCount)}; {ProcTimeLog.Report(6)}");
             }
+
+            _summaryTicks++;
+            if (gap > _summaryLongestGap)
+                _summaryLongestGap = gap;
+            if (gcPause - _lastGcPause > _summaryLongestGcPause)
+                _summaryLongestGcPause = gcPause - _lastGcPause;
+        }
+
+        if (_summaryStart == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(_summaryStart, now).TotalSeconds >= 60) {
+            if (_summaryStart != 0) {
+                var memory = GC.GetGCMemoryInfo();
+                _slowTickSawmill.Info(
+                    $"last minute: {_summaryTicks} ticks, {_summarySlowGaps} slow gaps, longest gap {_summaryLongestGap.TotalMilliseconds:F0} ms; " +
+                    $"garbage collector runs gen0 {GC.CollectionCount(0) - _summaryGen0AtStart} gen1 {GC.CollectionCount(1) - _summaryGen1AtStart} " +
+                    $"gen2 {GC.CollectionCount(2) - _summaryGen2AtStart}, paused {(gcPause - _summaryGcPauseAtStart).TotalMilliseconds:F0} ms in all, " +
+                    $"longest in one tick {_summaryLongestGcPause.TotalMilliseconds:F0} ms; heap {memory.HeapSizeBytes / 1048576} MB, " +
+                    $"committed {memory.TotalCommittedBytes / 1048576} MB");
+            }
+
+            _summaryStart = now;
+            _summaryTicks = 0;
+            _summarySlowGaps = 0;
+            _summaryLongestGap = TimeSpan.Zero;
+            _summaryLongestGcPause = TimeSpan.Zero;
+            _summaryGcPauseAtStart = gcPause;
+            _summaryGen0AtStart = GC.CollectionCount(0);
+            _summaryGen1AtStart = GC.CollectionCount(1);
+            _summaryGen2AtStart = GC.CollectionCount(2);
         }
 
         ProcTimeLog.Clear();
         _lastUpdateStart = now;
         _lastGcPause = gcPause;
         _lastGcCount = gcCount;
+    }
+
+    /// <summary>For the slow tick log: the last garbage collection's generation, kind and promoted size.</summary>
+    private static string DescribeLastGc(int runs) {
+        if (runs <= 0)
+            return string.Empty;
+
+        var last = GC.GetGCMemoryInfo(GCKind.Any);
+        return $" (last: gen{last.Generation}{(last.Concurrent ? " background" : "")}{(last.Compacted ? " compacting" : "")}, " +
+               $"{last.PromotedBytes / 1048576} MB promoted)";
     }
 
     public bool TryGetGlobalProc(string name, [NotNullWhen(true)] out DreamProc? proc) {
