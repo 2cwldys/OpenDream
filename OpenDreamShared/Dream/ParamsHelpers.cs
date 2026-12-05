@@ -57,6 +57,63 @@ public static class ParamsHelpers {
     /// Enumerates every key and value in a list2params string
     /// </summary>
     /// <returns>Each key in the list, and a <see cref="string"/> for a single value or <see cref="IEnumerable{string}"/> for multiple values</returns>
+    /// <summary>
+    /// The settings of a winset on one element ("style=\".a { x: 1; } .b { y: 2; }\";is-visible=true"). A value in
+    /// double quotes is kept as written, ';' and '&' included, with \" and \\ unescaped; other values are URL-decoded
+    /// as params are. Splitting on every ';' broke FS13's map stylesheet into pieces, and no maptext class applied.
+    /// </summary>
+    public static List<KeyValuePair<string, string>> SplitWinsetSettings(string winsetParams) {
+        var settings = new List<KeyValuePair<string, string>>();
+        var current = new System.Text.StringBuilder();
+        var inQuotes = false;
+
+        void Finish() {
+            var setting = current.ToString();
+            current.Clear();
+            if (setting.Length == 0)
+                return;
+
+            var equals = setting.IndexOf('=');
+            var key = HttpUtility.UrlDecode(equals < 0 ? setting : setting.Substring(0, equals)).Trim();
+            var value = equals < 0 ? string.Empty : setting.Substring(equals + 1);
+            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') {
+                var inner = new System.Text.StringBuilder(value.Length);
+                for (var i = 1; i < value.Length - 1; i++) {
+                    if (value[i] == '\\' && i + 1 < value.Length - 1 && value[i + 1] is '"' or '\\')
+                        i++;
+                    inner.Append(value[i]);
+                }
+
+                value = inner.ToString();
+            } else {
+                value = HttpUtility.UrlDecode(value);
+            }
+
+            if (key.Length > 0)
+                settings.Add(new(key, value));
+        }
+
+        for (var i = 0; i < winsetParams.Length; i++) {
+            var c = winsetParams[i];
+            if (inQuotes && c == '\\' && i + 1 < winsetParams.Length) {
+                current.Append(c).Append(winsetParams[++i]);
+                continue;
+            }
+
+            if (c == '"')
+                inQuotes = !inQuotes;
+            else if (!inQuotes && c is ';' or '&') {
+                Finish();
+                continue;
+            }
+
+            current.Append(c);
+        }
+
+        Finish();
+        return settings;
+    }
+
     public static IEnumerable<KeyValuePair<string, object>> EnumerateParams2List(string queryString) {
         queryString = queryString.Replace(";", "&");
         NameValueCollection query = HttpUtility.ParseQueryString(queryString);

@@ -999,9 +999,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             static string Unquote(string value) =>
                 value.Length >= 2 && (value[0] == '"' || value[0] == (char)39) && value[^1] == value[0] ? value[1..^1] : value;
 
-            var attributes = winsets
-                .Select(pair => (pair.Key, Unquote(pair.Value as string ?? string.Empty)))
-                .ToDictionary();
+            // Quoted values keep their ';' (winset(c, "map", "style=\"...\"")); the last of a repeated setting wins
+            var attributes = new Dictionary<string, string>();
+            foreach (var pair in ParamsHelpers.SplitWinsetSettings(winsetParams))
+                attributes[pair.Key] = Unquote(pair.Value);
 
             if (element == null && attributes.TryGetValue("parent", out var parentId)) {
                 var parent = FindElementWithId(parentId);
