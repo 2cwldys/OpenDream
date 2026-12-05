@@ -330,14 +330,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 SecondaryMapTextures[mapId] = target;
             }
 
+            // Drawn as the keep-together groups are: the icons into a scratch target, then copied through the flip
+            // matrix so the picture is upright like any other texture
             var origin = new Vector2(-minX, -minY);
-            handle.RenderInRenderTarget(target, () => {
+            var scratch = _renderTargetPool.Rent(size);
+            handle.RenderInRenderTarget(scratch, () => {
                 foreach (var sprite in _secondarySprites) {
                     if (sprite.IsPlaneMaster || !string.IsNullOrEmpty(sprite.RenderTarget))
                         continue; // planes and render targets belong to the main map
-                    DrawIcon(handle, target.Size, sprite, origin);
+                    DrawIcon(handle, scratch.Size, sprite, origin);
                 }
             }, Color.Transparent);
+
+            handle.RenderInRenderTarget(target, () => {
+                handle.UseShader(null);
+                handle.SetTransform(CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+                handle.DrawTextureRect(scratch.Texture, new Box2(Vector2.Zero, scratch.Size));
+            }, Color.Transparent);
+
+            _renderTargetPool.ReturnAtEndOfFrame(scratch);
         }
     }
 
