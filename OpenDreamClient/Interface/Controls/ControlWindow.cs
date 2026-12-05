@@ -261,6 +261,13 @@ public sealed partial class ControlWindow : InterfaceControl {
     private bool _appliedTitleBar = true;
     private bool _appliedCanResize = true;
 
+    /// <summary>
+    /// BYOND's pos is where a window's frame starts, title bar included; the engine places the inside of the window.
+    /// A popup with a title bar is moved down by the title bar's height (Windows at 100%), so the skin's "pos=281,0"
+    /// no longer puts the title bar above the screen. The main window keeps the inside: FS13 docks its say box to it.
+    /// </summary>
+    private int TitleBarAllowance => WindowDescriptor.TitleBar.Value && !WindowDescriptor.IsDefault.Value ? 31 : 0;
+
     // A pos winset before the OS window exists, applied when it is created
     private Vector2i? _pendingPosition;
 
@@ -456,7 +463,7 @@ public sealed partial class ControlWindow : InterfaceControl {
                 return true;
             case "pos":
                 if (!WindowDescriptor.IsPane.Value && GetClydeWindow() is { } posWindow) {
-                    value = new DMFPropertyPos(posWindow.Position.X, posWindow.Position.Y);
+                    value = new DMFPropertyPos(posWindow.Position.X, posWindow.Position.Y - TitleBarAllowance);
                     return true;
                 }
 
@@ -489,12 +496,14 @@ public sealed partial class ControlWindow : InterfaceControl {
                 // Moves a real window on the desktop, as in BYOND; a pane is placed by its container instead
                 // (a skin's pos only when it gives one: 0,0 is the default, and such windows open centred)
                 if (!WindowDescriptor.IsPane.Value) {
-                    var pos = new DMFPropertyPos(value);
+                    var given = new DMFPropertyPos(value).Vector;
+                    var givenByTheSkin = given != Vector2i.Zero;
+                    var position = given + new Vector2i(0, TitleBarAllowance);
                     if (GetClydeWindow() is { } clydeWindow) {
                         if (manualWinset)
-                            clydeWindow.Position = pos.Vector;
-                    } else if (manualWinset || pos.Vector != Vector2i.Zero) {
-                        _pendingPosition = pos.Vector;
+                            clydeWindow.Position = position;
+                    } else if (manualWinset || givenByTheSkin) {
+                        _pendingPosition = position;
                     }
                 }
 

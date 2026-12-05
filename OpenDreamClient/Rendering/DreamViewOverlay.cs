@@ -188,6 +188,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _sawmill.Error($"Error occurred while rendering frame. Error details:\n{e.Message}\n{e.StackTrace}");
         }
 
+        try {
+            DrawSecondaryMaps(args.WorldHandle, eye.Value);
+        } catch (Exception e) {
+            _sawmill.Error($"Error occurred while rendering a secondary map. Error details:\n{e.Message}\n{e.StackTrace}");
+        }
+
         _appearanceSystem.CleanUpUnusedFilters();
         _appearanceSystem.ResetFilterUsageFlags();
 
@@ -247,6 +253,92 @@ internal sealed partial class DreamViewOverlay : Overlay {
         worldHandle.DrawTexture(
             MouseMapRenderEnabled ? _mouseMapRenderTarget!.Texture : _baseRenderTarget!.Texture,
             args.WorldAABB.BottomLeft);
+    }
+
+    /// <summary>The map controls besides the main one that are on screen, by id (registered by ControlMap).</summary>
+    public readonly HashSet<string> SecondaryMaps = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Each secondary map's picture this frame, sized to the tiles its screen objects cover; none when empty.</summary>
+    public readonly Dictionary<string, IRenderTexture> SecondaryMapTextures = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly List<RendererMetaData> _secondarySprites = new();
+
+    /// <summary>
+    /// Draws the screen objects placed on other map controls (screen_loc "name:x,y", FS13's character preview). As in
+    /// BYOND, such a map shows the tiles from its lowest to its highest object, and the control fits that to its size.
+    /// </summary>
+    private void DrawSecondaryMaps(DrawingHandleWorld handle, EntityUid eye) {
+        if (SecondaryMaps.Count == 0)
+            return;
+
+        _mobSightQuery.TryGetComponent(eye, out var mobSight);
+        var seeVis = mobSight?.SeeInvisibility ?? 127;
+        var view = _interfaceManager.View;
+
+        foreach (var mapId in SecondaryMaps) {
+            _secondarySprites.Clear();
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+
+            foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
+                if (!_entityManager.TryGetComponent(uid, out DMISpriteComponent? sprite) || sprite.ScreenLocation is not { } location)
+                    continue;
+                if (location.MapControl == null || !location.MapControl.Equals(mapId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
+                    continue;
+
+                Vector2i dmiIconSize = sprite.Icon.DMI?.IconSize ?? new(IconSize, IconSize);
+                Vector2 position = location.GetViewPosition(Vector2.Zero, view, IconSize, dmiIconSize);
+                Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.One : sprite.Icon.DMI.IconSize / (float)IconSize;
+
+                int repeatX = 1, repeatY = 1;
+                var lastX = location.X;
+                var lastY = location.Y;
+                if (location.Range is { } range) {
+                    Vector2 end = range.GetViewPosition(Vector2.Zero, view, IconSize, dmiIconSize);
+                    repeatX = Math.Max(1, (int)MathF.Floor((end.X - position.X) / iconSize.X + 0.001f) + 1);
+                    repeatY = Math.Max(1, (int)MathF.Floor((end.Y - position.Y) / iconSize.Y + 0.001f) + 1);
+                    lastX = Math.Max(lastX, range.X);
+                    lastY = Math.Max(lastY, range.Y);
+                }
+
+                minX = Math.Min(minX, location.X);
+                minY = Math.Min(minY, location.Y);
+                maxX = Math.Max(maxX, lastX + Math.Max(1, (int)MathF.Ceiling(iconSize.X)) - 1);
+                maxY = Math.Max(maxY, lastY + Math.Max(1, (int)MathF.Ceiling(iconSize.Y)) - 1);
+
+                for (int x = 0; x < repeatX; x++) {
+                    for (int y = 0; y < repeatY; y++) {
+                        var tieBreaker = 0;
+                        ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tieBreaker, _secondarySprites, seeVis);
+                    }
+                }
+            }
+
+            if (_secondarySprites.Count == 0) {
+                if (SecondaryMapTextures.Remove(mapId, out var unused))
+                    unused.Dispose();
+                continue;
+            }
+
+            _secondarySprites.Sort();
+
+            var size = new Vector2i((maxX - minX + 1) * IconSize, (maxY - minY + 1) * IconSize);
+            if (!SecondaryMapTextures.TryGetValue(mapId, out var target) || target.Size != size) {
+                target?.Dispose();
+                target = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: $"Map {mapId}");
+                SecondaryMapTextures[mapId] = target;
+            }
+
+            var origin = new Vector2(-minX, -minY);
+            handle.RenderInRenderTarget(target, () => {
+                foreach (var sprite in _secondarySprites) {
+                    if (sprite.IsPlaneMaster || !string.IsNullOrEmpty(sprite.RenderTarget))
+                        continue; // planes and render targets belong to the main map
+                    DrawIcon(handle, target.Size, sprite, origin);
+                }
+            }, Color.Transparent);
+        }
     }
 
     //handles underlays, overlays, appearance flags, images. Adds them to the result list, so they can be sorted and drawn with DrawIcon()

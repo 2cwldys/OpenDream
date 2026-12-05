@@ -22,6 +22,75 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
     private ControlDescriptorMap MapDescriptor => (ControlDescriptorMap)ElementDescriptor;
 
+    private SecondaryMapView _secondaryView = default!;
+
+    /// <summary>
+    /// A map control other than the main one: the picture the view overlay draws of the screen objects placed on it,
+    /// fitted to the control. A whole-number zoom keeps the pixels even, as BYOND's normal zoom mode does.
+    /// </summary>
+    private sealed class SecondaryMapView : Control {
+        public string MapId = string.Empty;
+        public bool Letterbox = true;
+
+        private DreamViewOverlay? _overlay;
+
+        protected override void EnteredTree() {
+            base.EnteredTree();
+            if (!string.IsNullOrEmpty(MapId))
+                Overlay()?.SecondaryMaps.Add(MapId);
+        }
+
+        protected override void ExitedTree() {
+            base.ExitedTree();
+            Overlay()?.SecondaryMaps.Remove(MapId);
+        }
+
+        protected override void VisibilityChanged(bool newVisible) {
+            base.VisibilityChanged(newVisible);
+            if (string.IsNullOrEmpty(MapId))
+                return;
+            if (newVisible)
+                Overlay()?.SecondaryMaps.Add(MapId);
+            else
+                Overlay()?.SecondaryMaps.Remove(MapId);
+        }
+
+        private DreamViewOverlay? Overlay() {
+            if (_overlay == null) {
+                var overlays = IoCManager.Resolve<IOverlayManager>();
+                if (overlays.HasOverlay<DreamViewOverlay>())
+                    _overlay = overlays.GetOverlay<DreamViewOverlay>();
+            }
+
+            return _overlay;
+        }
+
+        protected override void Draw(DrawingHandleScreen handle) {
+            base.Draw(handle);
+
+            var overlay = Overlay();
+            if (overlay == null || string.IsNullOrEmpty(MapId))
+                return;
+
+            overlay.SecondaryMaps.Add(MapId);
+            if (!overlay.SecondaryMapTextures.TryGetValue(MapId, out var picture))
+                return;
+
+            var available = PixelSize;
+            var source = picture.Size;
+            if (available.X <= 0 || available.Y <= 0 || source.X <= 0 || source.Y <= 0)
+                return;
+
+            var fit = Math.Min(available.X / (float)source.X, available.Y / (float)source.Y);
+            if (!Letterbox)
+                fit = Math.Max(available.X / (float)source.X, available.Y / (float)source.Y);
+            var scale = fit >= 1f ? MathF.Floor(fit) : fit;
+            var drawn = (Vector2)source * scale;
+            var topLeft = ((Vector2)available - drawn) / 2f;
+            handle.DrawTextureRect(picture.Texture, UIBox2.FromDimensions(topLeft, drawn));
+        }
+    }
+
     private ClientObjectReference? _atomUnderMouse;
 
     [Dependency] private Robust.Client.Input.IInputManager _inputManager = default!;
@@ -35,8 +104,11 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        // Don't attempt to render any non-main viewports
+        // Only the main map is a viewport of the world; any other shows the screen objects placed on it
         Viewport.Visible = MapDescriptor.IsDefault.Value;
+        _secondaryView.Visible = !MapDescriptor.IsDefault.Value;
+        _secondaryView.MapId = Id.AsRaw();
+        _secondaryView.Letterbox = MapDescriptor.Letterbox.Value;
 
         Viewport.Letterbox = MapDescriptor.Letterbox.Value;
 
@@ -116,7 +188,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
         UpdateViewRange(InterfaceManager.View);
 
-        return new PanelContainer { StyleClasses = {"MapBackground"}, Children = { Viewport } };
+        _secondaryView = new SecondaryMapView { Visible = false };
+        return new PanelContainer { StyleClasses = {"MapBackground"}, Children = { Viewport, _secondaryView } };
     }
 
     private void OnViewportKeyBindEvent(GUIBoundKeyEventArgs e) {
