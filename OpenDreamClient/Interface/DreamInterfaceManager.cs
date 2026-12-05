@@ -598,6 +598,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             + $" map.zoom-mode={Get("mapwindow.map", "zoom-mode")} map.letterbox={Get("mapwindow.map", "letterbox")}"
             + $" map.drawn-scale={DefaultMap?.Viewport.DrawnScale.ToString("F3", CultureInfo.InvariantCulture) ?? "none"}");
         _selfTestSawmill.Info("view: " + IoCManager.Resolve<Robust.Client.Graphics.IOverlayManager>().GetOverlay<OpenDreamClient.Rendering.DreamViewOverlay>().LastViewSummary);
+        var localMob = IoCManager.Resolve<Robust.Client.Player.IPlayerManager>().LocalEntity;
+        _selfTestSawmill.Info($"mob: local={localMob?.ToString() ?? "none"} sight-component={(localMob != null && IoCManager.Resolve<IEntityManager>().HasComponent<OpenDreamShared.Rendering.DreamMobSightComponent>(localMob.Value) ? "yes" : "NO")}");
 
         // Every real window that is showing: its frame and place (tgui windows are popups made by browse())
         foreach (var (id, window) in Windows) {
@@ -759,8 +761,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
                     return;
                 var ret = verbSystem.FindVerbWithCommandName(command);
-                if (ret is not var (verbId, verbSrc, verbInfo))
+                if (ret is not var (verbId, verbSrc, verbInfo)) {
+                    _sawmill.Debug($"No verb named {command}");
                     return;
+                }
+
+                _sawmill.Debug($"Verb {command} on {verbSrc}");
 
                 if (argsRaw.Length == 1) { // No args given; Let the verb system handle the possible prompting
                     if (repeating) {

@@ -56,6 +56,17 @@ public class HtmlStyleTag : IMarkupTagHandler {
         }
     }
 
+    /// <summary>The declarations the map's stylesheet gives a class list ("center langchat"), in class order.</summary>
+    public static string ClassDeclarations(string classes) {
+        var result = "";
+        foreach (var className in classes.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
+            if (Stylesheet.TryGetValue(className.ToLowerInvariant(), out var declarations))
+                result += declarations + ";";
+        }
+
+        return result;
+    }
+
     /// <summary>The element name; the shared base is registered under a name no HTML uses.</summary>
     public virtual string Name => "fs13-html-style-base";
 

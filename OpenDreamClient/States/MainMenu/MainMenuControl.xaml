@@ -36,10 +36,6 @@
                 <Control MinHeight="128"></Control>
                 <BoxContainer Name="Notices" Orientation="Vertical"
                               SeparationOverride="4">
-                    <Label Name="WIPLabel"
-                           Text="Work In Progress"
-                           FontColorOverride="#FFFFFF"
-                           HorizontalAlignment="Center"/>
                     <Label Name="DebugWarningLabel"
                            Text="OpenDream was compiled in the Debug .NET configuration. This will heavily impact performance!"
                            FontColorOverride="#FF1111"

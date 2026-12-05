@@ -20,7 +20,6 @@ public sealed partial class MainMenuControl : Control {
         RobustXamlLoader.Load(this);
 
         Panel.PanelOverride = new StyleBoxFlat(Color.Black);
-        WIPLabel.FontOverride = new VectorFont(resCache.GetResource<FontResource>("/Fonts/NotoSans-Bold.ttf"), 32);
 
         LayoutContainer.SetAnchorPreset(this, LayoutContainer.LayoutPreset.Wide);
 

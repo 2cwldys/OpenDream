@@ -183,8 +183,12 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// </summary>
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
-        // The size the window is about to have when a winset resized it just before (the OS has not answered yet)
-        var canvasSize = _pendingCanvasSize ?? _canvas.PixelSize;
+        // The canvas of the size last asked of this window: the window's own layout is behind right after a size
+        // winset, and stays behind for as long as the window is hidden. The frame around the canvas (menu, status
+        // bar) is the same in a stale layout, so it is taken from there.
+        var canvasSize = _canvas.PixelSize;
+        if (_requestedSize is { } requested)
+            canvasSize = requested - (UIElement.PixelSize - _canvas.PixelSize);
         control.AnchorPosition = canvasSize;
 
         // Also update the anchor position for anything with a size of 0
@@ -198,10 +202,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         UpdateAnchors();
     }
 
-    // The canvas size a size winset is about to give this window, until the OS reports the resize. A control sized
-    // by the same winset ("tgui_say.size=462x30;tgui_say.browser.size=462x30") anchors to it; anchored to the size
-    // the window still had, it came out wider than the window by the difference at the next resize.
-    private Vector2i? _pendingCanvasSize;
+    // The size the last size winset asked for, until the window is laid out at it. A control sized after it
+    // ("tgui_say.size=462x30;tgui_say.browser.size=462x30") anchors to that size; anchored to the size the window
+    // was last laid out at, it came out wider than the window by the difference at the next resize.
+    private Vector2i? _requestedSize;
 
     private void UpdateWindowAttributes((OSWindow? osWindow, IClydeWindow? clydeWindow) windowRoot) {
         // TODO: this would probably be cleaner if an OSWindow for MainWindow was available.
@@ -413,7 +417,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private void CanvasOnResized() {
-        _pendingCanvasSize = null;
+        _requestedSize = null;
         UpdateAnchors();
     }
 
@@ -470,8 +474,7 @@ public sealed partial class ControlWindow : InterfaceControl {
                     var uiScale = _myWindow.osWindow.UIScale;
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)(size.Y * uiScale);
-                    var sizeNow = _myWindow.osWindow.ClydeWindow.Size;
-                    _pendingCanvasSize = size.Vector != sizeNow ? _canvas.PixelSize + (size.Vector - sizeNow) : null;
+                    _requestedSize = size.Vector;
                     _myWindow.osWindow.ClydeWindow.Size = size.Vector;
                 } else if (manualWinset && WindowDescriptor.IsDefault.Value && GetClydeWindow() is { } mainWindow) {
                     // The game window itself, resized by a winset (the skin's own size is BYOND's first-run size:

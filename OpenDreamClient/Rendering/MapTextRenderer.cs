@@ -302,18 +302,14 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
         if (node.Attributes.TryGetValue("align", out var alignAttribute) && ParseAlign(alignAttribute.StringValue) is { } fromAttribute)
             align = fromAttribute;
 
-        if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style) {
-            var at = style.IndexOf("text-align", StringComparison.OrdinalIgnoreCase);
-            if (at >= 0) {
-                var colon = style.IndexOf(':', at);
-                if (colon >= 0) {
-                    var end = style.IndexOf(';', colon);
-                    var value = (end >= 0 ? style.Substring(colon + 1, end - colon - 1) : style.Substring(colon + 1)).Trim();
-                    if (ParseAlign(value) is { } fromStyle)
-                        align = fromStyle;
-                }
-            }
-        }
+        // The map stylesheet's classes first (FS13's overhead chat is class='center langchat'), then the style attribute
+        if (node.Attributes.TryGetValue("class", out var classAttribute) && classAttribute.StringValue is { } classes &&
+            TextAlignIn(HtmlStyleTag.ClassDeclarations(classes)) is { } fromClass)
+            align = fromClass;
+
+        if (node.Attributes.TryGetValue("style", out var styleAttribute) && styleAttribute.StringValue is { } style &&
+            TextAlignIn(style) is { } fromStyle)
+            align = fromStyle;
 
         if (name is "br" or "icon" or "img" or "hr")
             return; // void elements never close
@@ -322,6 +318,23 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
         // pops exactly what it pushed.
         var inherited = stack.TryPeek(out var outer) ? outer.Align : TextAlign.Left;
         stack.Push((name, align ?? inherited));
+    }
+
+    /// <summary>The last text-align in a list of declarations, or null.</summary>
+    private static TextAlign? TextAlignIn(string declarations) {
+        TextAlign? found = null;
+        var at = 0;
+        while ((at = declarations.IndexOf("text-align", at, StringComparison.OrdinalIgnoreCase)) >= 0) {
+            var colon = declarations.IndexOf(':', at);
+            if (colon < 0)
+                break;
+            var end = declarations.IndexOf(';', colon);
+            var value = (end >= 0 ? declarations.Substring(colon + 1, end - colon - 1) : declarations.Substring(colon + 1)).Trim();
+            found = ParseAlign(value) ?? found;
+            at = colon + 1;
+        }
+
+        return found;
     }
 
     private static TextAlign? ParseAlign(string? value) => value?.Trim().ToLowerInvariant() switch {
