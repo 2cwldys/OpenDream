@@ -58,6 +58,7 @@ public sealed partial class DreamManager {
     private long _lastUpdateStart;
     private TimeSpan _lastGcPause;
     private int _lastGcCount;
+    private TimeSpan _lastInputTime, _lastFrameUpdateTime;
 
     // The slow tick log's summary of the last minute
     private long _summaryStart;
@@ -211,7 +212,9 @@ public sealed partial class DreamManager {
                 _slowTickSawmill.Info(
                     $"{gap.TotalMilliseconds:F0} ms between ticks: last tick {_baseServer.LastTickDuration.TotalMilliseconds:F0} ms, " +
                     $"its DM part {LastDmDuration.TotalMilliseconds:F0} ms, garbage collector {(gcPause - _lastGcPause).TotalMilliseconds:F0} ms " +
-                    $"in {gcCount - _lastGcCount} runs{DescribeLastGc(gcCount - _lastGcCount)}; {ProcTimeLog.Report(6)}");
+                    $"in {gcCount - _lastGcCount} runs{DescribeLastGc(gcCount - _lastGcCount)}; " +
+                    $"network input {(_baseServer.TotalInputTime - _lastInputTime).TotalMilliseconds:F0} ms, " +
+                    $"frame updates {(_baseServer.TotalFrameUpdateTime - _lastFrameUpdateTime).TotalMilliseconds:F0} ms; {ProcTimeLog.Report(6)}");
             }
 
             _summaryTicks++;
@@ -250,6 +253,8 @@ public sealed partial class DreamManager {
         _lastUpdateStart = now;
         _lastGcPause = gcPause;
         _lastGcCount = gcCount;
+        _lastInputTime = _baseServer.TotalInputTime;
+        _lastFrameUpdateTime = _baseServer.TotalFrameUpdateTime;
     }
 
     /// <summary>
