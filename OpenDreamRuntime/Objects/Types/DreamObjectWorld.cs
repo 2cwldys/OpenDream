@@ -20,9 +20,16 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     // Percent of the tick used so far, from the high-resolution clock (DM code asks for this a lot; reading it is
     // cheap). Environment.TickCount64 advances in ~15.6 ms steps on Windows, far too coarse for a 33 ms tick.
-    public float TickUsage =>
-        (float)(System.Diagnostics.Stopwatch.GetElapsedTime(DreamManager.CurrentTickStart).TotalMilliseconds
-                / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+    // DM that runs between ticks (Topic, input() replies, both handled with the network input) counts from the start
+    // of the loop pass it runs in, not from the last tick, which may have begun a whole tick ago.
+    public float TickUsage {
+        get {
+            var elapsed = _gameTiming.InSimulation
+                ? System.Diagnostics.Stopwatch.GetElapsedTime(DreamManager.CurrentTickStart)
+                : _gameTiming.RealTime - _gameTiming.FrameStartTime;
+            return (float)(elapsed.TotalMilliseconds / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+        }
+    }
 
     /// <summary>
     /// world.map_cpu: the percent of the last tick spent outside DM, on the engine's own work (entity systems,

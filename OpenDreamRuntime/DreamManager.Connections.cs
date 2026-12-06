@@ -321,10 +321,30 @@ public sealed partial class DreamManager {
         }
     }
 
+    private bool? _statOverridden;
+
     private void UpdateStat() {
+        // The default client.Stat() only calls statobj.Stat(), and the default atom.Stat() does nothing: when the game
+        // overrides neither there are no panels to fill, so no thread and no message per player every tick
+        _statOverridden ??= IsStatOverridden();
+        if (!_statOverridden.Value)
+            return;
+
         foreach (var connection in _connections.Values) {
             connection.UpdateStat();
         }
+    }
+
+    private bool IsStatOverridden() {
+        if (_objectTree.Client.ObjectDefinition.TryGetProc("Stat", out var clientStat) && clientStat.SuperProc != null)
+            return true;
+
+        foreach (var type in _objectTree.GetAllDescendants(_objectTree.Atom)) {
+            if (type.ObjectDefinition.TryGetProc("Stat", out var stat) && stat.SuperProc != null)
+                return true;
+        }
+
+        return false;
     }
 
     public DreamConnection GetConnectionBySession(ICommonSession session) {

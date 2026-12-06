@@ -64,6 +64,10 @@ public sealed partial class DreamManager {
     private int _summaryTicks, _summarySlowGaps;
     private TimeSpan _summaryLongestGap, _summaryLongestGcPause, _summaryGcPauseAtStart;
     private int _summaryGen0AtStart, _summaryGen1AtStart, _summaryGen2AtStart;
+    private int _summaryDrops;
+    private bool? _worldTickOverridden;
+    private TimeSpan _lastFrameStart;
+    private TimeSpan _summaryDropped;
 
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
@@ -90,6 +94,16 @@ public sealed partial class DreamManager {
             _summaryStart = 0;
             ProcTimeLog.Enabled = value > 0;
             ProcTimeLog.Clear();
+        }, true);
+        _config.OnValueChanged(OpenDreamCVars.CatchUpTicks, value => _baseServer.MaxQueuedTicks = value, true);
+        _config.OnValueChanged(OpenDreamCVars.CatchUpBudgetMs,
+            value => _baseServer.CatchUpBudget = TimeSpan.FromMilliseconds(Math.Max(0, value)), true);
+        _config.OnValueChanged(OpenDreamCVars.CatchUpSkipSends, value => _baseServer.SkipStateSendWhileCatchingUp = value, true);
+        _baseServer.TickDebtDropped += OnTickDebtDropped;
+        _config.OnValueChanged(OpenDreamCVars.GcLowLatency, value => {
+            System.Runtime.GCSettings.LatencyMode = value
+                ? System.Runtime.GCLatencyMode.SustainedLowLatency
+                : System.Runtime.GCLatencyMode.Interactive;
         }, true);
         ByondApi.ByondApi.Initialize(this, _refManager, _atomManager, _dreamMapManager, _objectTree);
 
@@ -142,11 +156,26 @@ public sealed partial class DreamManager {
             var engineTickStart = _baseServer.TickStartTimestamp;
             CurrentTickStart = engineTickStart != 0 && engineTickStart <= dmStart ? engineTickStart : dmStart;
 
+            // The first tick of a loop pass also counts that pass's network input (Topic and input() replies run
+            // there), as BYOND counts client input in its tick; catch-up ticks after it count from their own start
+            var frameStart = _gameTiming.FrameStartTime;
+            if (frameStart != _lastFrameStart) {
+                _lastFrameStart = frameStart;
+                var sinceFrameStart = _gameTiming.RealTime - frameStart;
+                var frameStartTimestamp = dmStart - (long)(sinceFrameStart.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+                if (frameStartTimestamp > 0 && frameStartTimestamp < CurrentTickStart)
+                    CurrentTickStart = frameStartTimestamp;
+            }
+
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
 
-            using (Profiler.BeginZone("World/Tick()", color: (uint)Color.IndianRed.ToArgb())) {
-                WorldInstance.SpawnProc("Tick").Dispose();
+            // The default world.Tick() is empty: spawned only when the game overrides it
+            _worldTickOverridden ??= WorldInstance.ObjectDefinition.TryGetProc("Tick", out var tickProc) && tickProc.SuperProc != null;
+            if (_worldTickOverridden.Value) {
+                using (Profiler.BeginZone("World/Tick()", color: (uint)Color.IndianRed.ToArgb())) {
+                    WorldInstance.SpawnProc("Tick").Dispose();
+                }
             }
 
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
@@ -200,7 +229,8 @@ public sealed partial class DreamManager {
                     $"garbage collector runs gen0 {GC.CollectionCount(0) - _summaryGen0AtStart} gen1 {GC.CollectionCount(1) - _summaryGen1AtStart} " +
                     $"gen2 {GC.CollectionCount(2) - _summaryGen2AtStart}, paused {(gcPause - _summaryGcPauseAtStart).TotalMilliseconds:F0} ms in all, " +
                     $"longest in one tick {_summaryLongestGcPause.TotalMilliseconds:F0} ms; heap {memory.HeapSizeBytes / 1048576} MB, " +
-                    $"committed {memory.TotalCommittedBytes / 1048576} MB");
+                    $"committed {memory.TotalCommittedBytes / 1048576} MB; dropped ticks {_summaryDrops} times, " +
+                    $"{_summaryDropped.TotalMilliseconds:F0} ms in all");
             }
 
             _summaryStart = now;
@@ -212,12 +242,28 @@ public sealed partial class DreamManager {
             _summaryGen0AtStart = GC.CollectionCount(0);
             _summaryGen1AtStart = GC.CollectionCount(1);
             _summaryGen2AtStart = GC.CollectionCount(2);
+            _summaryDrops = 0;
+            _summaryDropped = TimeSpan.Zero;
         }
 
         ProcTimeLog.Clear();
         _lastUpdateStart = now;
         _lastGcPause = gcPause;
         _lastGcCount = gcCount;
+    }
+
+    /// <summary>
+    /// The main loop gave up queued tick time: it fell further behind than catching up allows, and the next tick
+    /// starts late. Counted for the slow tick log's minute summary; a drop as long as a slow gap gets its own line.
+    /// </summary>
+    private void OnTickDebtDropped(TimeSpan dropped) {
+        if (_slowTickMs <= 0)
+            return;
+
+        _summaryDrops++;
+        _summaryDropped += dropped;
+        if (dropped.TotalMilliseconds >= _slowTickMs)
+            _slowTickSawmill.Info($"behind by more than catching up allows: dropped {dropped.TotalMilliseconds:F0} ms of ticks");
     }
 
     /// <summary>For the slow tick log: the last garbage collection's generation, kind and promoted size.</summary>

@@ -56,6 +56,35 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.slowtick_ms", 0, CVar.SERVERONLY);
 
     /// <summary>
+    /// After a hitch, how many ticks the server may run back to back to catch up (10 = a third of a second at 30
+    /// ticks a second). Anything further behind is dropped.
+    /// </summary>
+    public static readonly CVarDef<int> CatchUpTicks =
+        CVarDef.Create("opendream.catchup_ticks", 10, CVar.SERVERONLY);
+
+    /// <summary>
+    /// How many milliseconds one burst of catch-up ticks may take. Past that the rest is dropped and the next tick
+    /// starts late, as BYOND does when it cannot keep up: game time slows down instead of ticks piling up.
+    /// 0: no limit besides opendream.catchup_ticks.
+    /// </summary>
+    public static readonly CVarDef<int> CatchUpBudgetMs =
+        CVarDef.Create("opendream.catchup_budget_ms", 70, CVar.SERVERONLY);
+
+    /// <summary>
+    /// While catching up, only the last tick of a burst sends game states to the players (each gets every change
+    /// since the last state it acknowledged either way).
+    /// </summary>
+    public static readonly CVarDef<bool> CatchUpSkipSends =
+        CVarDef.Create("opendream.catchup_skip_sends", true, CVar.SERVERONLY);
+
+    /// <summary>
+    /// Run the server's garbage collector in sustained low latency mode: full collections run in the background
+    /// instead of stopping the game (one such stop took 6 s), unless memory runs short. Off: .NET's default mode.
+    /// </summary>
+    public static readonly CVarDef<bool> GcLowLatency =
+        CVarDef.Create("opendream.gc_low_latency", true, CVar.SERVERONLY);
+
+    /// <summary>
     /// If Tracy should be enabled. ONLY FUNCTIONS IN TOOLS BUILD.
     /// </summary>
     public static readonly CVarDef<bool> TracyEnable =
