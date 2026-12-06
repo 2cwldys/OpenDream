@@ -93,6 +93,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private ProfManager _prof = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private MarkupTagManager _tagManager = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.view");
 
@@ -117,6 +118,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly RenderTargetPool _renderTargetPool;
     // Copies of icons drawn with a transform: these render targets are sampled bilinearly
     private RenderTargetPool? _smoothRenderTargetPool;
+    private bool _smoothTransforms = true;
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
     private readonly MapTextRenderer _mapTextRenderer;
@@ -140,6 +142,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
         IoCManager.InjectDependencies(this);
         _renderTargetPool = renderTargetPool;
+        _cfg.OnValueChanged(RenderingCVars.SmoothTransforms, value => _smoothTransforms = value, true);
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
         _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
@@ -759,7 +762,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // BYOND samples an icon bilinearly when its transform rotates, scales or skews it, unless the icon itself
         // has PIXEL_SCALE (not inherited by overlays). The icon is copied into a bilinear render target with one
         // transparent pixel around it, so its edges blend and no neighbouring frame of the DMI bleeds in.
-        if (NeedsBilinearSampling(iconMetaData)) {
+        if (_smoothTransforms && NeedsBilinearSampling(iconMetaData)) {
             frame = SmoothCopy(handle, frame);
             pixelPosition -= Vector2.One;
         }
@@ -797,7 +800,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.UseShader(null);
             handle.SetTransform(CreateRenderTargetFlipMatrix(copy.Size, Vector2.One));
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
-        }, Color.Transparent);
+        }, Color.Black.WithAlpha(0)); // Color.Transparent is white: blended into the edges it drew a light halo
 
         _smoothRenderTargetPool.ReturnAtEndOfFrame(copy);
         return copy.Texture;

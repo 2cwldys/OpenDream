@@ -728,6 +728,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 SaveScreenshot(split.Length == 1 || split[1] != "auto");
                 break;
 
+            case not null when fullCommand.StartsWith(".smoothsprites"): {
+                // Flips BYOND's smoothing of transformed icons (opendream.smooth_transforms), for comparing
+                var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
+                var on = !cfg.GetCVar(OpenDreamClient.Rendering.RenderingCVars.SmoothTransforms);
+                cfg.SetCVar(OpenDreamClient.Rendering.RenderingCVars.SmoothTransforms, on);
+                _sawmill.Info($"smooth transformed sprites: {(on ? "on" : "off")}");
+                Output(null, on ? "Smooth transformed sprites: ON (as in BYOND)" : "Smooth transformed sprites: OFF (all sprites sharp)");
+                break;
+            }
+
             case not null when fullCommand.StartsWith(".configure"):
                 _sawmill.Warning(".configure command is not implemented");
                 break;
