@@ -266,9 +266,16 @@ public sealed class DreamObjectSavefile : DreamObject {
         SavefilesToFlush.Remove(this);
     }
 
+    // What this savefile last wrote to disk: a flush with nothing changed since writes nothing
+    private string? _lastFlushedText;
+
     public void Flush() {
-        Resource!.Clear();
-        Resource!.Output(new DreamValue(JsonSerializer.Serialize(_rootNode)));
+        var text = JsonSerializer.Serialize(_rootNode);
+        if (text == _lastFlushedText && File.Exists(Resource!.ResourcePath))
+            return;
+
+        Resource!.ReplaceText(text);
+        _lastFlushedText = text;
     }
 
     /// <summary>

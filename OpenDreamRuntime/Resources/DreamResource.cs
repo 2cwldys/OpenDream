@@ -87,6 +87,19 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         _resourceDataBacking = null;
     }
 
+    /// <summary>
+    /// The file's whole content becomes this text and a line break, as Clear() then Output() would leave it, in one
+    /// write instead of two.
+    /// </summary>
+    public void ReplaceText(string text) {
+        if (ResourcePath == null)
+            throw new Exception("Cannot write to resource without a path");
+
+        CreateDirectory();
+        File.WriteAllText(ResourcePath, StringFormatDecoder.RemoveFormatting(text) + "\r\n");
+        _resourceDataBacking = null;
+    }
+
     private void CreateDirectory() {
         if (filePath == null)
             return;
