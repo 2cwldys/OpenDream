@@ -12,9 +12,11 @@ public sealed partial class DMISpriteSystem : EntitySystem {
     }
 
     private void GetComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentGetState args) {
-        uint? appearanceId = (component.Appearance != null)
-            ? _appearance.AddAppearance(component.Appearance).MustGetId()
-            : null;
+        // Runs in the game state workers, for every player: an appearance that is already registered is its own
+        // entry in the lookup, so its ID is used without taking the appearance lock
+        uint? appearanceId = null;
+        if (component.Appearance != null && !component.Appearance.TryGetId(out appearanceId))
+            appearanceId = _appearance.AddAppearance(component.Appearance).MustGetId();
 
         args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation);
     }
