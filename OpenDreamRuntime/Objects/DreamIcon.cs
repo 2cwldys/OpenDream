@@ -18,7 +18,12 @@ namespace OpenDreamRuntime.Objects;
 
 public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager resourceManager) {
     private static readonly ArrayPool<Rgba32> PixelArrayPool = ArrayPool<Rgba32>.Shared;
-    private static readonly PngEncoder PngEncoder = new() { TextCompressionThreshold = 0 }; // Always encode the description in a zTXt chunk
+    // Always encode the description in a zTXt chunk. Generated icons are made at run time, often many per tick (flat
+    // icons, chat pictures, asset sheets at boot): the fastest compression level, a little larger files.
+    private static readonly PngEncoder PngEncoder = new() {
+        TextCompressionThreshold = 0,
+        CompressionLevel = PngCompressionLevel.BestSpeed
+    };
 
     public int Width, Height;
     public readonly Dictionary<string, IconState> States = new();
