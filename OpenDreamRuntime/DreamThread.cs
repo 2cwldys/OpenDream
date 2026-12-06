@@ -90,8 +90,8 @@ namespace OpenDreamRuntime {
                 case "invisibility":
                     return new DreamValue(Invisibility);
                 case "hidden":
-                    Logger.GetSawmill("opendream.dmproc").Warning("The 'hidden' field on verbs will always return null.");
-                    return DreamValue.Null;
+                    // "set hidden = 1", which the compiler keeps in the proc's attributes
+                    return new DreamValue((Attributes & ProcAttributes.Hidden) != 0 ? 1 : 0);
                 default:
                     throw new DMException($"Cannot get field \"{field}\" from {OwningType}.{Name}()");
             }
