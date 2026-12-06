@@ -568,20 +568,26 @@ public sealed class DreamObjectSavefile : DreamObject {
         return new SfDreamPrimitive();
     }
 
-    private uint CalculateCrc32(byte[] data) {
+    // The standard CRC-32 (polynomial 0xEDB88320), a byte at a time from a table instead of a bit at a time
+    private static readonly uint[] Crc32Table = BuildCrc32Table();
+
+    private static uint[] BuildCrc32Table() {
         const uint polynomial = 0xEDB88320;
-        uint crc = 0xFFFFFFFF;
-
-        foreach (var value in data) {
-            crc ^= value;
-
-            for (int j = 0; j < 8; j++) {
-                if ((crc & 1) == 1)
-                    crc = (crc >> 1) ^ polynomial;
-                else
-                    crc >>= 1;
-            }
+        var table = new uint[256];
+        for (uint i = 0; i < 256; i++) {
+            var crc = i;
+            for (int j = 0; j < 8; j++)
+                crc = (crc & 1) == 1 ? (crc >> 1) ^ polynomial : crc >> 1;
+            table[i] = crc;
         }
+
+        return table;
+    }
+
+    private uint CalculateCrc32(byte[] data) {
+        uint crc = 0xFFFFFFFF;
+        foreach (var value in data)
+            crc = (crc >> 8) ^ Crc32Table[(crc ^ value) & 0xFF];
 
         return ~crc;
     }
