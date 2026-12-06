@@ -1,21 +1,26 @@
 using Robust.Client.Graphics;
+using Robust.Shared.Graphics;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Rendering;
 
-public sealed class RenderTargetPool(IClyde clyde) {
+/// <param name="filtered">Render targets that are sampled bilinearly when drawn, instead of point sampled</param>
+public sealed class RenderTargetPool(IClyde clyde, bool filtered = false) {
     private readonly Dictionary<Vector2i, List<IRenderTexture>> _renderTargets = new();
     private readonly Stack<IRenderTexture> _renderTargetsToReturn = new();
+
+    private TextureSampleParameters? SampleParameters =>
+        filtered ? new TextureSampleParameters { Filter = true, WrapMode = TextureWrapMode.None } : null;
 
     public IRenderTexture Rent(Vector2i size) {
         IRenderTexture result;
 
         if (!_renderTargets.TryGetValue(size, out var listResult)) {
-            result = clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb));
+            result = clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), SampleParameters);
         } else {
             result = listResult.Count > 0
                 ? listResult.Pop()
-                : clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb));
+                : clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), SampleParameters);
         }
 
         return result;

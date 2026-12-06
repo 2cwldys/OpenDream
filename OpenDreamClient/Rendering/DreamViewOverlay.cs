@@ -115,6 +115,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private IRenderTexture? _mouseMapRenderTarget;
     private IRenderTexture? _baseRenderTarget;
     private readonly RenderTargetPool _renderTargetPool;
+    // Copies of icons drawn with a transform: these render targets are sampled bilinearly
+    private RenderTargetPool? _smoothRenderTargetPool;
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
     private readonly MapTextRenderer _mapTextRenderer;
@@ -200,6 +202,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RenderSourceLookup.Clear();
 
         _renderTargetPool.HandleEndOfFrame();
+        _smoothRenderTargetPool?.HandleEndOfFrame();
 
         //RendererMetaData objects get reused instead of garbage collected
         while (_rendererMetaDataToReturn.Count > 0)
@@ -753,6 +756,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (iconMetaData.MainIcon != null)
             pixelPosition += iconMetaData.MainIcon.TextureRenderOffset;
 
+        // BYOND samples an icon bilinearly when its transform rotates, scales or skews it, unless the icon itself
+        // has PIXEL_SCALE (not inherited by overlays). The icon is copied into a bilinear render target with one
+        // transparent pixel around it, so its edges blend and no neighbouring frame of the DMI bleeds in.
+        if (NeedsBilinearSampling(iconMetaData)) {
+            frame = SmoothCopy(handle, frame);
+            pixelPosition -= Vector2.One;
+        }
+
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
 
         handle.SetTransform(CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize));
@@ -766,6 +777,30 @@ internal sealed partial class DreamViewOverlay : Overlay {
             handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
             iconMetaData.Particles.Draw(handle, CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize));
         }
+    }
+
+    private static bool NeedsBilinearSampling(RendererMetaData iconMetaData) {
+        if ((iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) != 0)
+            return false;
+
+        var transform = iconMetaData.TransformToApply;
+        const float epsilon = 0.0001f;
+        return MathF.Abs(transform.M11 - 1) > epsilon || MathF.Abs(transform.M12) > epsilon ||
+               MathF.Abs(transform.M21) > epsilon || MathF.Abs(transform.M22 - 1) > epsilon;
+    }
+
+    private Texture SmoothCopy(DrawingHandleWorld handle, Texture frame) {
+        _smoothRenderTargetPool ??= new RenderTargetPool(_clyde, filtered: true);
+
+        var copy = _smoothRenderTargetPool.Rent(frame.Size + new Vector2i(2, 2));
+        handle.RenderInRenderTarget(copy, () => {
+            handle.UseShader(null);
+            handle.SetTransform(CreateRenderTargetFlipMatrix(copy.Size, Vector2.One));
+            handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
+        }, Color.Transparent);
+
+        _smoothRenderTargetPool.ReturnAtEndOfFrame(copy);
+        return copy.Texture;
     }
 
     /// <summary>
