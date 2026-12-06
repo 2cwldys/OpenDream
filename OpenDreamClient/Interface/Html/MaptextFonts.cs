@@ -147,11 +147,39 @@ public static class MaptextFonts {
             }
         }
 
+        Font? font;
         try {
-            return best?.Load(size);
+            font = best?.Load(size);
         } catch (Exception) {
             return null; // a face the font engine cannot open
         }
+
+        if (font == null || !bold || best == null)
+            return font;
+
+        // A family with no bold face, or a variable font (Bahnschrift) whose named weights all load as its default
+        // one: Windows makes bold by thickening the regular glyphs, so this does too.
+        if ((int)best.Weight < (int)FontWeight.SemiBold || SameAdvances(font, LoadSystemFont(family, size, false, italic)))
+            return new FauxBoldFont(font);
+        return font;
+    }
+
+    /// <summary>
+    /// Whether two fonts have the same glyphs for a sample line: the same advances and the same inked widths. A bold
+    /// face differs in at least the inked widths, even in a monospaced family.
+    /// </summary>
+    private static bool SameAdvances(Font a, Font? b) {
+        if (b == null)
+            return false;
+
+        foreach (var rune in "NEXT SAVE 0123456789 abcdefghijklm".EnumerateRunes()) {
+            var metricsA = a.GetCharMetrics(rune, 1f);
+            var metricsB = b.GetCharMetrics(rune, 1f);
+            if (metricsA?.Advance != metricsB?.Advance || metricsA?.Width != metricsB?.Width)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>The family names a TrueType/OpenType file declares (name table IDs 16 and 1).</summary>
